@@ -3,6 +3,8 @@ import type { DigestView } from "../core/digest.ts";
 import { Curate } from "./curate.tsx";
 import { DigestArticle } from "./digest-article.tsx";
 import { fetchLatestDigest } from "./digest-source.ts";
+import { parseIssuePath } from "./issue-path.ts";
+import { IssuePage } from "./issue-page.tsx";
 import { SignupForm } from "./signup-form.tsx";
 import { getReaderClient } from "./supabase.ts";
 import { CONFIRM_ACTION, TokenAction, UNSUBSCRIBE_ACTION } from "./token-action.tsx";
@@ -55,6 +57,16 @@ const LatestDigest = () => {
   );
 };
 
+/** What /issues shows for a path that names no issue. No data is read for it. */
+const NotFound = () => (
+  <section aria-labelledby="not-found-heading">
+    <h2 className="reader__curate-title" id="not-found-heading">
+      Not found
+    </h2>
+    <p>There is no issue at this address.</p>
+  </section>
+);
+
 /**
  * There is no router: the host serves this one page for every path
  * (wrangler.jsonc's single-page-application fallback), so the view is chosen
@@ -65,6 +77,10 @@ const View = () => {
   const token = new URLSearchParams(search).get("token") || null;
 
   if (pathname === "/curate") return <Curate />;
+  if (pathname === "/issues" || pathname.startsWith("/issues/")) {
+    const number = parseIssuePath(pathname);
+    return number === null ? <NotFound /> : <IssuePage number={number} />;
+  }
   if (pathname === "/confirm") return <TokenAction action={CONFIRM_ACTION} token={token} />;
   if (pathname === "/unsubscribe") return <TokenAction action={UNSUBSCRIBE_ACTION} token={token} />;
   return <LatestDigest />;
