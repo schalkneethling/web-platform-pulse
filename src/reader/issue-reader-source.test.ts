@@ -45,6 +45,7 @@ const itemRow = (
   position: 1,
   section: "shipped",
   note: null,
+  rationale: null,
   included: true,
   change_event: eventRow(id),
   ...overrides,
@@ -132,6 +133,22 @@ describe("toReview", () => {
     });
     // A rejected URL leaves the title as text, and a URL with no host has no source name.
     expect(b).toMatchObject({ href: null, source: null, note: "" });
+  });
+
+  it("carries why the curator picked an item, and an empty string when none was recorded", () => {
+    const review = toReview(
+      issueRow({
+        issue_item: [
+          itemRow("a", { rationale: "It changes how anchors are positioned." }),
+          itemRow("b", { position: 2 }),
+        ],
+      }),
+      [],
+      [],
+    );
+    const [a, b] = review.sections[0]!.items;
+    expect(a!.rationale).toBe("It changes how anchors are positioned.");
+    expect(b!.rationale).toBe("");
   });
 
   it("normalises the window to UTC instants", () => {
@@ -304,6 +321,8 @@ describe("fetchReview", () => {
     expect(await fetchReview(client, 9)).toEqual({ status: "not-found" });
     expect(calls.map((c) => c.table)).toEqual(["issue"]);
     expect(calls[0]!.steps).toContainEqual(["eq", ["number", 9]]);
+    // The rationale is read with the items, or the page could not show it.
+    expect(JSON.stringify(calls[0]!.steps)).toMatch(/issue_item \([^)]*rationale/);
     expect(calls[0]!.steps).toContainEqual(["eq", ["status", "published"]]);
   });
 

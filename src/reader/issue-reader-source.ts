@@ -35,6 +35,7 @@ interface ReviewItemRow {
   position: number;
   section: Section;
   note: string | null;
+  rationale: string | null;
   included: boolean;
   change_event: ChangeEventRow | null;
 }
@@ -65,6 +66,8 @@ export interface ReviewItem extends ReviewedEvent {
   section: Section;
   /** Empty string when the curator wrote none. */
   note: string;
+  /** Why the curator picked the item (migration 12); empty when none was recorded. */
+  rationale: string;
 }
 
 /** An event the curator left out: `missed` is its only verdict. */
@@ -102,7 +105,7 @@ export type ReviewState =
 const REVIEW_SELECT = `
   id, number, title, intro, window_start, window_end,
   issue_item (
-    event_id, position, section, note, included,
+    event_id, position, section, note, rationale, included,
     change_event ( ${CHANGE_EVENT_SELECT} )
   )
 `;
@@ -153,6 +156,7 @@ export const toReview = (
         feedbackOf(feedback.get(row.event_id), ["up", "down"]),
       ),
       note: row.note ?? "",
+      rationale: row.rationale ?? "",
     }));
   const includedIds = new Set(included.map((item) => item.eventId));
 

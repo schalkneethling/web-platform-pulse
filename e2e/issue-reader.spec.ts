@@ -10,6 +10,7 @@ import {
   openIssue,
   publishDraft,
   setHeading,
+  setItemRationale,
 } from "../src/store/issue.ts";
 import { ingestCandidates } from "../src/store/store.ts";
 
@@ -50,6 +51,7 @@ const candidate = (index: number): CandidateEvent => ({
 
 const ISSUE_TITLE = "A reader week";
 const NOTE = "This is why the lead matters.";
+const RATIONALE = "The curator picked it because it changes how anchors are positioned.";
 const SECTION_PLAN = ["lead", "shipped", "shipped", "watch", "watch", "voices", "voices"] as const;
 
 let issueId = "";
@@ -94,6 +96,8 @@ test.beforeAll(async () => {
   for (const [index, item] of items.entries()) {
     await annotateItem(sql, issueId, item.id, index === 0 ? NOTE : null, SECTION_PLAN[index]!);
   }
+  // Only the lead has a rationale; the curator writes it through this connection.
+  await setItemRationale(sql, issueId, items[0]!.id, RATIONALE);
   included = items;
   const [issue] = await sql<{ number: number; events: number }[]>`
     select number, (
@@ -281,6 +285,10 @@ test.describe("once the issue is published", () => {
     await expect(lead.getByText("reader.example.com")).toBeVisible();
     // Only the first item has a note.
     await expect(page.getByText(NOTE)).toHaveCount(1);
+    // The rationale sits under the note with a label, and only where one was recorded.
+    await expect(lead.getByText("Why this was picked:")).toBeVisible();
+    await expect(lead.getByText(RATIONALE)).toBeVisible();
+    await expect(page.getByText("Why this was picked:")).toHaveCount(1);
     expect(authRequests).toEqual([]);
     await context.close();
   });

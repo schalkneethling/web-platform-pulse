@@ -402,6 +402,17 @@ body {
   white-space: pre-line;
 }
 
+.review-item__rationale {
+  margin: var(--space-s) 0 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-s);
+  white-space: pre-line;
+}
+
+.review-item__rationale-label {
+  font-weight: 600;
+}
+
 .feedback {
   margin: var(--space-s) 0 0;
   padding: 0;
