@@ -29,13 +29,14 @@ export type Command =
   | { kind: "issue-publish" }
   | { kind: "issue-retry" }
   | { kind: "issue-discard" }
+  | { kind: "issue-feedback" }
   | { kind: "operator-link"; authUserId: string }
   | { kind: "operator-unlink" }
   | { kind: "unknown"; message: string };
 
 const VALID_COMMANDS =
   '"confirmations", "issue open", "issue preview", "issue publish", "issue retry", ' +
-  '"issue discard", "operator link" and "operator unlink"';
+  '"issue discard", "issue feedback", "operator link" and "operator unlink"';
 
 /** The shape of a uuid, not its version: Postgres accepts any, and so does Supabase Auth. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,6 +64,9 @@ export const resolveCommand = (positionals: string[]): Command => {
   }
   if (subcommand === "issue" && extra.length === 1 && extra[0] === "discard") {
     return { kind: "issue-discard" };
+  }
+  if (subcommand === "issue" && extra.length === 1 && extra[0] === "feedback") {
+    return { kind: "issue-feedback" };
   }
   if (subcommand === "operator" && extra[0] === "link") {
     const id = extra[1];

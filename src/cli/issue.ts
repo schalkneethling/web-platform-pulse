@@ -9,6 +9,8 @@ import {
   discardDraft,
   getDraftIssue,
   getIssue,
+  listAllFeedback,
+  type FeedbackEntry,
   listPublishedIssues,
   openIssue,
   publishDraft,
@@ -68,6 +70,54 @@ export const runIssueDiscard = async (sql: Sql, write: (line: string) => void = 
   write(
     `issue #${result.number} discarded with its ${result.items} ${result.items === 1 ? "item" : "items"}`,
   );
+};
+
+const REASON_TEXT = {
+  item: "item should not have been in the issue",
+  writeup: "write-up was poor",
+} as const;
+
+/** One entry's lines: the verdict and event, then whatever the curator can learn from. */
+const feedbackLines = (entry: FeedbackEntry): string[] => {
+  const themes = entry.taxonomy.length > 0 ? `; ${entry.taxonomy.join(", ")}` : "";
+  const indent = " ".repeat(10);
+  return [
+    `  ${entry.verdict.padEnd(6)}  ${entry.eventTitle} [${entry.eventType}${themes}]`,
+    ...(entry.rationale ? [`${indent}rationale: ${entry.rationale}`] : []),
+    ...(entry.note ? [`${indent}note: ${entry.note}`] : []),
+    ...(entry.reasonKind ? [`${indent}reason: ${REASON_TEXT[entry.reasonKind]}`] : []),
+    ...(entry.comment ? [`${indent}comment: ${JSON.stringify(entry.comment)}`] : []),
+  ];
+};
+
+/**
+ * `issue feedback`: print the operator's feedback on every published issue,
+ * newest issue first, one block per issue. The agent runs it before curating
+ * the next issue. Comments are printed as JSON strings so a multi-line comment
+ * stays inside its block.
+ */
+export const runIssueFeedback = async (sql: Sql, write: (line: string) => void = console.log) => {
+  const entries = await listAllFeedback(sql);
+  if (entries.length === 0) {
+    write("No feedback has been given on any published issue.");
+    return;
+  }
+  // The rows arrive newest issue first, and a Map keeps its insertion order.
+  const issues = new Map<number, FeedbackEntry[]>();
+  for (const entry of entries) {
+    issues.set(entry.issueNumber, [...(issues.get(entry.issueNumber) ?? []), entry]);
+  }
+  let first = true;
+  for (const [number, group] of issues) {
+    if (!first) write("");
+    first = false;
+    const count = (verdict: FeedbackEntry["verdict"]) =>
+      group.filter((entry) => entry.verdict === verdict).length;
+    write(`issue #${number}: ${count("up")} up, ${count("down")} down, ${count("missed")} missed`);
+    for (const entry of group) {
+      for (const line of feedbackLines(entry)) write(line);
+    }
+  }
 };
 
 export type PreviewConfig = MailConfig & {

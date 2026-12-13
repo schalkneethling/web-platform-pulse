@@ -1,7 +1,7 @@
 import { sectionFor, type Section } from "../core/issue.ts";
 import { orderForDigest } from "../core/digest.ts";
 import type { DeliveryResult } from "../core/delivery.ts";
-import type { ChangeEvent } from "../core/types.ts";
+import type { ChangeEvent, ChangeEventType } from "../core/types.ts";
 import type { Queryable, Sql } from "./db.ts";
 import {
   CADENCE_PERIOD_MS,
@@ -19,6 +19,8 @@ export interface IssueItemView {
   section: Section;
   /** Null or blank means un-annotated. */
   note: string | null;
+  /** Why the curator picked the item (migration 12); null when not recorded. */
+  rationale: string | null;
   included: boolean;
   event: ChangeEvent;
 }
@@ -138,12 +140,13 @@ interface IssueItemRow {
   position: number;
   section: Section;
   note: string | null;
+  rationale: string | null;
   included: boolean;
 }
 
 const issueView = async (sql: Queryable, issue: IssueRow): Promise<IssueView> => {
   const items = await sql<IssueItemRow[]>`
-    select event_id, position, section, note, included
+    select event_id, position, section, note, rationale, included
     from issue_item where issue_id = ${issue.id} order by position
   `;
   const rows = await sql<ChangeEventRow[]>`
@@ -162,6 +165,7 @@ const issueView = async (sql: Queryable, issue: IssueRow): Promise<IssueView> =>
       position: item.position,
       section: item.section,
       note: item.note,
+      rationale: item.rationale,
       included: item.included,
       event: events.get(item.event_id)!,
     })),
@@ -404,6 +408,138 @@ export const setHeading = async (
   intro: string | null,
 ): Promise<void> => {
   await sql`select public.issue_set_heading(${issueId}::uuid, ${title}::text, ${intro}::text)`;
+};
+
+/**
+ * Records why the curator picked an item. Draft only: the rule lives in
+ * `issue_set_rationale` (migration 12), which raises 55000 for a published
+ * issue and P0002 for an event that is not an item. Blank clears it. Unlike the
+ * note, no API role may call it: the curator writes it through this connection.
+ */
+export const setItemRationale = async (
+  sql: Queryable,
+  issueId: string,
+  eventId: string,
+  rationale: string,
+): Promise<void> => {
+  await sql`
+    select public.issue_set_rationale(${issueId}::uuid, ${eventId}::uuid, ${rationale}::text)
+  `;
+};
+
+export type FeedbackVerdict = "up" | "down" | "missed";
+export type FeedbackReasonKind = "item" | "writeup";
+
+/**
+ * The operator's verdict on one event of a published issue. The browser writes
+ * these through PostgREST; this wrapper calls the same function so the tests
+ * and any script share its rules (migration 12).
+ */
+export const setIssueFeedback = async (
+  sql: Queryable,
+  issueId: string,
+  eventId: string,
+  verdict: FeedbackVerdict,
+  reasonKind: FeedbackReasonKind | null,
+  comment: string | null,
+): Promise<void> => {
+  await sql`
+    select public.issue_set_feedback(
+      ${issueId}::uuid, ${eventId}::uuid, ${verdict}::text, ${reasonKind}::text, ${comment}::text
+    )
+  `;
+};
+
+/** Withdraws a verdict; clearing one that does not exist changes nothing. */
+export const clearIssueFeedback = async (
+  sql: Queryable,
+  issueId: string,
+  eventId: string,
+): Promise<void> => {
+  await sql`select public.issue_clear_feedback(${issueId}::uuid, ${eventId}::uuid)`;
+};
+
+/**
+ * One feedback row with what the curator needs to learn from it: the event, and
+ * for an included item the rationale it was picked for and the note written on
+ * it. A `missed` event was not an included item, so both are null.
+ */
+export interface FeedbackEntry {
+  issueNumber: number;
+  eventId: string;
+  eventTitle: string;
+  eventType: ChangeEventType;
+  taxonomy: string[];
+  rationale: string | null;
+  note: string | null;
+  verdict: FeedbackVerdict;
+  reasonKind: FeedbackReasonKind | null;
+  comment: string | null;
+}
+
+interface FeedbackRow {
+  issue_number: number;
+  event_id: string;
+  event_title: string;
+  event_type: ChangeEventType;
+  taxonomy: string[];
+  rationale: string | null;
+  note: string | null;
+  verdict: FeedbackVerdict;
+  reason_kind: FeedbackReasonKind | null;
+  comment: string | null;
+}
+
+const toFeedbackEntry = (row: FeedbackRow): FeedbackEntry => ({
+  issueNumber: row.issue_number,
+  eventId: row.event_id,
+  eventTitle: row.event_title,
+  eventType: row.event_type,
+  taxonomy: row.taxonomy,
+  rationale: row.rationale,
+  note: row.note,
+  verdict: row.verdict,
+  reasonKind: row.reason_kind,
+  comment: row.comment,
+});
+
+/**
+ * Feedback on one issue, included items first in issue order, then the events
+ * that were missed by title. The item join keeps only included items, so an
+ * excluded item's rationale never reaches a `missed` row.
+ */
+export const listIssueFeedback = async (sql: Sql, issueId: string): Promise<FeedbackEntry[]> => {
+  const rows = await sql<FeedbackRow[]>`
+    select i.number as issue_number, f.event_id, e.title as event_title, e.type as event_type,
+           e.taxonomy, item.rationale, item.note, f.verdict, f.reason_kind, f.comment
+    from issue_feedback f
+    join issue i on i.id = f.issue_id
+    join change_event e on e.id = f.event_id
+    left join issue_item item
+      on item.issue_id = f.issue_id and item.event_id = f.event_id and item.included
+    where f.issue_id = ${issueId}
+    order by item.position nulls last, e.title, e.id
+  `;
+  return rows.map(toFeedbackEntry);
+};
+
+/**
+ * Feedback on every published issue, newest issue first. The agent reads this
+ * before curating the next issue, so it learns from the whole history and not
+ * only from the last week.
+ */
+export const listAllFeedback = async (sql: Sql): Promise<FeedbackEntry[]> => {
+  const rows = await sql<FeedbackRow[]>`
+    select i.number as issue_number, f.event_id, e.title as event_title, e.type as event_type,
+           e.taxonomy, item.rationale, item.note, f.verdict, f.reason_kind, f.comment
+    from issue_feedback f
+    join issue i on i.id = f.issue_id and i.status = 'published'
+    join change_event e on e.id = f.event_id
+    left join issue_item item
+      on item.issue_id = f.issue_id and item.event_id = f.event_id and item.included
+    order by i.number desc, item.position nulls last, e.title, e.id
+  `;
+  return rows.map(toFeedbackEntry);
 };
 
 /**

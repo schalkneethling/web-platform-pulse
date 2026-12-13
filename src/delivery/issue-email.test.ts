@@ -21,6 +21,7 @@ const item = (
   position: 1,
   section,
   note: null,
+  rationale: null,
   included: true,
   event: event(title),
   ...overrides,
