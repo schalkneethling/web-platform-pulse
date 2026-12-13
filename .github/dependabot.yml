@@ -13,6 +13,11 @@ updates:
       semver-patch-days: 2
       include:
         - "*"
+    # @types/node tracks the Node line pinned in package.json devEngines.runtime
+    # (24). Move this ignore when that pin moves to a new major.
+    ignore:
+      - dependency-name: "@types/node"
+        versions: [">=25"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
