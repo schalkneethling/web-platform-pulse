@@ -315,7 +315,9 @@ anyone but the operator. `anon` holds no privilege on the table, and
 `authenticated` holds `SELECT` behind the operator policy and nothing else.
 The issue page above is the browser side of this. `vp run pulse issue feedback` prints the feedback of every published issue,
 newest first, one block per issue, with each item's rationale and note beside
-the vote. The agent reads it before it curates.
+the vote. The agent reads it before it curates, then selects and writes by the
+rules in [`curation/rubric.md`](curation/rubric.md), which is the first file to
+read before building an issue. Each vote that changes a rule is logged there.
 
 ### One-time production setup
 
