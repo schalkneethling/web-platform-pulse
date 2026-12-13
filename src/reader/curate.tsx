@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { CurationEditor } from "./curation-editor.tsx";
 import { fetchCuration, type CurationState } from "./issue-source.ts";
+import { takeRememberedIssuePath, browserPathStorage } from "./issue-path.ts";
+import { SignOut, useSignedIn } from "./operator-session.tsx";
 import { getCuratorClient } from "./supabase.ts";
 
 type LoadState = { status: "loading" } | { status: "error" } | CurationState;
@@ -15,29 +17,6 @@ const loadStatusText = (state: LoadState): string => {
     default:
       return "";
   }
-};
-
-/** Whether the curator client holds a session, or null until it has said. */
-const useSignedIn = (): boolean | null => {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    // Registering the listener is also what makes supabase-js report the
-    // session it recovered from storage or from the Google redirect: the
-    // callback is first called with INITIAL_SESSION once that has finished.
-    // Only whether a session exists is kept. The SDK also announces SIGNED_IN
-    // when a tab regains focus, and acting on the session object itself would
-    // reload the draft under the operator's cursor each time.
-    //
-    // The callback only sets state: supabase-js awaits it, and calling back
-    // into the auth client from here can deadlock.
-    const { data } = getCuratorClient().auth.onAuthStateChange((_event, session) => {
-      setSignedIn(session !== null);
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  return signedIn;
 };
 
 const SignIn = () => {
@@ -65,16 +44,6 @@ const SignIn = () => {
   );
 };
 
-const SignOut = () => (
-  <button
-    className="button button--secondary"
-    type="button"
-    onClick={() => void getCuratorClient().auth.signOut()}
-  >
-    Sign out
-  </button>
-);
-
 /**
  * The operator's curation page (/curate). Which of its states shows is
  * decided by the database's answer (see `fetchCuration`), never by anything
@@ -85,6 +54,15 @@ const SignOut = () => (
 export const Curate = () => {
   const signedIn = useSignedIn();
   const [state, setState] = useState<LoadState>({ status: "loading" });
+
+  useEffect(() => {
+    // The issue page cannot sign in on its own path, because the redirect
+    // allow-list holds only /curate, so it leaves its path behind (see
+    // issue-path.ts). Once a session exists, the operator goes back to it.
+    if (signedIn !== true) return;
+    const remembered = takeRememberedIssuePath(browserPathStorage());
+    if (remembered !== null) window.location.replace(remembered);
+  }, [signedIn]);
 
   useEffect(() => {
     if (signedIn === null) return;

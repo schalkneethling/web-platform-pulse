@@ -3,6 +3,8 @@ import { saveStatusText, type SaveStatus } from "./use-saver.ts";
 interface SaveStatusLineProps {
   id: string;
   status: SaveStatus;
+  /** What a failed include-style write put back; see `saveStatusText`. */
+  revertedControl?: string;
 }
 
 /**
@@ -11,12 +13,12 @@ interface SaveStatusLineProps {
  * announces changes to a region that already exists. `role="status"` is a
  * polite live region: it speaks when the person pauses and never moves focus.
  */
-export const SaveStatusLine = ({ id, status }: SaveStatusLineProps) => (
+export const SaveStatusLine = ({ id, status, revertedControl }: SaveStatusLineProps) => (
   <p
     className={`curation__status${status.kind === "failed" ? " curation__status--failed" : ""}`}
     id={id}
     role="status"
   >
-    {saveStatusText(status)}
+    {saveStatusText(status, revertedControl)}
   </p>
 );

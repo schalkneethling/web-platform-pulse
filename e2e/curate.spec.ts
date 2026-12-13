@@ -1,6 +1,6 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { OPERATOR_EMAIL, OPERATOR_USER_ID, STRANGER_USER_ID } from "./accounts.ts";
-import { signInAs } from "./curate-session.ts";
+import { signedInPage, signInAs } from "./curate-session.ts";
 import { MAILPIT_API_URL, MAILPIT_SMTP_URL } from "../scripts/dev-mail.ts";
 import { runIssuePreview, runIssuePublish, runIssueRetry } from "../src/cli/issue.ts";
 import type { CandidateEvent } from "../src/core/types.ts";
@@ -31,17 +31,6 @@ test.afterAll(async () => {
 // browser is signed in by storing the session supabase-js would have stored
 // (see curate-session.ts). The auth server is never contacted for it; the
 // "no auth requests" assertions below keep that true.
-
-const signedInPage = async (browser: Browser, userId: string, email?: string) => {
-  const context = await browser.newContext();
-  const session = await signInAs(context, userId, email);
-  const page = await context.newPage();
-  const authRequests: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().includes("/auth/v1/")) authRequests.push(request.url());
-  });
-  return { context, page, session, authRequests };
-};
 
 const item = (page: Page, title: string) => page.getByRole("group", { name: title });
 const savedStatus = (page: Page, title: string) => item(page, title).getByRole("status");

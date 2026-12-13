@@ -19,4 +19,10 @@ describe("saveStatusText", () => {
     expect(text).toBe("Not saved: boom The checkbox is back to what is saved.");
     expect(text).not.toMatch(/typed/);
   });
+
+  it("names the control that went back, for a page whose control is not a checkbox", () => {
+    expect(saveStatusText({ kind: "failed", message: "boom", reverted: true }, "button")).toBe(
+      "Not saved: boom The button is back to what is saved.",
+    );
+  });
 });

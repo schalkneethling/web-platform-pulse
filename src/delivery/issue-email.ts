@@ -1,4 +1,4 @@
-import { sourceName } from "../core/provenance.ts";
+import { safeHttpUrl, sourceName } from "../core/provenance.ts";
 import { groupBySection, isUnannotated, SECTION_LABELS, type Section } from "../core/issue.ts";
 import type { IssueItemView, IssueView } from "../store/issue.ts";
 import {
@@ -35,21 +35,6 @@ const paragraphsHtml = (value: string, attributes = ""): string[] =>
   paragraphs(value).map(
     (paragraph) => `<p${attributes}>${escapeHtml(paragraph).replaceAll("\n", "<br />")}</p>`,
   );
-
-/**
- * Only http and https provenance becomes a link. The digest email escapes a
- * URL and trusts its scheme; an issue is curated by hand and sent to everyone,
- * so a `javascript:` or `data:` URL that reached a stored row must never become
- * a clickable link. A rejected URL leaves the title as plain text.
- */
-const safeHttpUrl = (value: string): string | null => {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
-};
 
 /** Larger type for the lead, as an inline style because mail clients drop most `<style>` blocks. */
 const sizeStyle = (section: Section): string =>

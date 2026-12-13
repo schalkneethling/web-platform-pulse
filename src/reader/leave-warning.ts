@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 /**
  * Asks the browser to confirm before the page is closed, reloaded or left,
@@ -20,4 +20,23 @@ export const useLeaveWarning = (pending: boolean): void => {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending]);
+};
+
+/**
+ * Tracks which field groups of a page have changes that are not saved yet, and
+ * warns before the page is left while any does. A group reports itself by an
+ * id of its own and withdraws the report when it has nothing pending or goes
+ * away.
+ */
+export const usePendingGroups = (): ((id: string, pending: boolean) => void) => {
+  const [pendingGroups, setPendingGroups] = useState<ReadonlySet<string>>(new Set());
+  useLeaveWarning(pendingGroups.size > 0);
+  return (id, pending) =>
+    setPendingGroups((current) => {
+      if (current.has(id) === pending) return current;
+      const next = new Set(current);
+      if (pending) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 };

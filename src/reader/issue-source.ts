@@ -107,7 +107,7 @@ export const toCurationDraft = (issue: IssueRow, eventRows: ChangeEventRow[]): C
   };
 };
 
-const fetchWindowEvents = async (
+export const fetchWindowEvents = async (
   client: SupabaseClient,
   windowStart: string,
   windowEnd: string,
@@ -174,7 +174,7 @@ export type WriteResult =
 
 const INSUFFICIENT_PRIVILEGE = "42501";
 
-const write = async (
+export const write = async (
   call: PromiseLike<{ error: { code: string; message: string } | null }>,
 ): Promise<WriteResult> => {
   try {
