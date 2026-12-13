@@ -663,7 +663,7 @@ test.describe("once the issue is published", () => {
 
     for (const value of [
       "//evil.example",
-      "/curate",
+      "/unsubscribe",
       "https://evil.example/issues/1",
       "/issues/1/x",
     ]) {
