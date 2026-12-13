@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { formatUtcDate } from "../core/dates.ts";
 import { CurationItem, type SavedItem } from "./curation-item.tsx";
-import { useLeaveWarning } from "./leave-warning.ts";
+import { usePendingGroups } from "./leave-warning.ts";
+import { EVENTS_PER_PAGE as PAGE } from "./paging.ts";
 import { saveHeading, type CurationDraft } from "./issue-source.ts";
 import { SaveStatusLine } from "./save-status.tsx";
 import { getCuratorClient } from "./supabase.ts";
 import { useSaver } from "./use-saver.ts";
-
-/** How many events that are not in the issue are listed at first, and per press of "Show more". */
-const PAGE = 50;
 
 /** The caps migration 9 puts on the heading. They only stop typing at the
  * limit; the database remains the authority. */
@@ -125,16 +123,7 @@ export const CurationEditor = ({ draft }: { draft: CurationDraft }) => {
 
   // Which field groups have changes that are not saved yet, so the page can
   // warn before it is left. The warning is registered only while one does.
-  const [pendingGroups, setPendingGroups] = useState<ReadonlySet<string>>(new Set());
-  const reportPending = (id: string, pending: boolean) =>
-    setPendingGroups((current) => {
-      if (current.has(id) === pending) return current;
-      const next = new Set(current);
-      if (pending) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  useLeaveWarning(pendingGroups.size > 0);
+  const reportPending = usePendingGroups();
 
   const includedAtLoad = draft.events.filter((entry) => entry.included);
   const rest = draft.events.filter((entry) => !entry.included);

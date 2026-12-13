@@ -10,8 +10,9 @@ export type SaveStatus =
       kind: "failed";
       message: string;
       /**
-       * True when the failed write was a checkbox, which the page puts back to
-       * what is saved. False when the person's typing is still on screen.
+       * True when the failed write was a checkbox or a toggle button, which the
+       * page puts back to what is saved. False when the person's typing is still
+       * on screen.
        */
       reverted: boolean;
     };
@@ -23,9 +24,10 @@ export type SaveResult = WriteResult & { reverted?: boolean };
  * What a status line says. The two failures are told apart because what the
  * person must do differs: after a failed note, their text is still there to
  * save again; after a failed include or exclude, the checkbox has gone back
- * and nothing they typed is involved. The words "Not saved" carry the failure.
+ * and nothing they typed is involved. `control` names what went back, because
+ * the issue page reverts a button, not a checkbox. The words "Not saved" carry the failure.
  */
-export const saveStatusText = (status: SaveStatus): string => {
+export const saveStatusText = (status: SaveStatus, control = "checkbox"): string => {
   switch (status.kind) {
     case "idle":
       return "";
@@ -35,7 +37,7 @@ export const saveStatusText = (status: SaveStatus): string => {
       return "Saved.";
     case "failed":
       return status.reverted
-        ? `Not saved: ${status.message} The checkbox is back to what is saved.`
+        ? `Not saved: ${status.message} The ${control} is back to what is saved.`
         : `Not saved: ${status.message} What you typed is still here.`;
   }
 };
