@@ -62,3 +62,14 @@ export const isUnannotated = (items: { included: boolean; note: string | null }[
   const included = items.filter((item) => item.included);
   return included.length > 0 && included.every((item) => (item.note ?? "").trim() === "");
 };
+
+/** Who an issue is mailed to. */
+export type IssueAudience = "operator" | "subscribers";
+
+/**
+ * Who `issue publish` and `issue retry` send to. The email links to the issue
+ * page (`/issues/<number>`), which only the operator can open, so every other
+ * subscriber would get a link they cannot use. This changes to "subscribers"
+ * in the same commit that makes the issue page readable by subscribers.
+ */
+export const ISSUE_AUDIENCE: IssueAudience = "operator";

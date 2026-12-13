@@ -1,4 +1,4 @@
-import { sectionFor, type Section } from "../core/issue.ts";
+import { sectionFor, type IssueAudience, type Section } from "../core/issue.ts";
 import { orderForDigest } from "../core/digest.ts";
 import type { DeliveryResult } from "../core/delivery.ts";
 import type { ChangeEvent, ChangeEventType } from "../core/types.ts";
@@ -272,11 +272,15 @@ export interface PendingIssueDelivery {
  * significance filter: an issue is one artifact for everyone. Someone who
  * confirmed after the issue was published is not owed it, because it was never
  * addressed to them and would arrive as old news.
+ *
+ * `audience` narrows who counts as a subscriber: "operator" keeps only the row
+ * with `is_operator` (migration 7), "subscribers" keeps everyone confirmed.
  */
 export const subscribersAwaitingIssue = async (
   sql: Sql,
   issueId: string,
   channelId: string,
+  audience: IssueAudience,
 ): Promise<PendingIssueDelivery[]> => {
   const rows = await sql<{ id: string; email: string; unsubscribe_token: string }[]>`
     select s.id, s.email, s.unsubscribe_token
@@ -285,6 +289,7 @@ export const subscribersAwaitingIssue = async (
       on s.confirmed_at is not null
      and s.unsubscribed_at is null
      and s.confirmed_at <= i.published_at
+     and (${audience === "subscribers"} or s.is_operator)
     where i.id = ${issueId}
       and i.status = 'published'
       and not exists (
@@ -311,12 +316,15 @@ export const subscribersAwaitingIssue = async (
  * again: they meet every condition `subscribersAwaitingIssue` checks, except
  * that they have `MAX_FAILED_DELIVERIES` failed rows. Without this a run that
  * gave up on someone would look identical to a run with nothing left to do.
- * Ids, not addresses, because the result is printed to shared logs.
+ * Ids, not addresses, because the result is printed to shared logs. `audience`
+ * is the same filter `subscribersAwaitingIssue` applies, so someone outside it
+ * is never reported as owed.
  */
 export const subscribersOutOfRetries = async (
   sql: Sql,
   issueId: string,
   channelId: string,
+  audience: IssueAudience,
 ): Promise<string[]> => {
   const rows = await sql<{ id: string }[]>`
     select s.id
@@ -325,6 +333,7 @@ export const subscribersOutOfRetries = async (
       on s.confirmed_at is not null
      and s.unsubscribed_at is null
      and s.confirmed_at <= i.published_at
+     and (${audience === "subscribers"} or s.is_operator)
     where i.id = ${issueId}
       and i.status = 'published'
       and not exists (
@@ -340,6 +349,30 @@ export const subscribersOutOfRetries = async (
     order by s.confirmed_at, s.id
   `;
   return rows.map((row) => row.id);
+};
+
+/**
+ * How many confirmed subscribers `audience` leaves out of a published issue:
+ * those who were confirmed when it went out and have not unsubscribed, minus
+ * those it is addressed to. A count, never addresses, because it is printed to
+ * shared logs.
+ */
+export const subscribersLeftOutOfIssue = async (
+  sql: Sql,
+  issueId: string,
+  audience: IssueAudience,
+): Promise<number> => {
+  const rows = await sql<{ left_out: number }[]>`
+    select count(*)::int as left_out
+    from issue i
+    join subscriber s
+      on s.confirmed_at is not null
+     and s.unsubscribed_at is null
+     and s.confirmed_at <= i.published_at
+     and not (${audience === "subscribers"} or s.is_operator)
+    where i.id = ${issueId} and i.status = 'published'
+  `;
+  return rows[0]!.left_out;
 };
 
 /**

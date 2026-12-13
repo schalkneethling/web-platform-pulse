@@ -4,6 +4,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MAILPIT_API_URL, MAILPIT_SMTP_URL } from "../../scripts/dev-mail.ts";
 import { runIssuePublish, runIssueRetry } from "../../src/cli/issue.ts";
+import type { IssueAudience } from "../../src/core/issue.ts";
 import type { CandidateEvent } from "../../src/core/types.ts";
 import type { SendEmail } from "../../src/delivery/email.ts";
 import { createSmtpSender } from "../../src/delivery/smtp.ts";
@@ -15,10 +16,13 @@ import {
   openIssue,
   publishDraft,
   setHeading,
+  subscribersAwaitingIssue,
+  subscribersOutOfRetries,
   withIssueSendLock,
 } from "../../src/store/issue.ts";
 import {
   confirmSubscription,
+  ensureOperator,
   ensureSource,
   ingestCandidates,
   MAX_FAILED_DELIVERIES,
@@ -31,21 +35,25 @@ const sql = connect();
 const PUBLIC_URL = "https://pulse.example.com";
 const smtp = createSmtpSender(MAILPIT_SMTP_URL);
 
-const deps = (send: SendEmail = smtp) => ({
+// The CLI sends to ISSUE_AUDIENCE, which is the operator only. Most tests here
+// prove the fan-out itself, so they run it with every subscriber as the
+// audience; the "operator-only audience" tests below use the CLI's own value.
+const deps = (send: SendEmail = smtp, audience: IssueAudience = "subscribers") => ({
   send,
   from: "Platform Pulse <pulse@localhost>",
   publicUrl: PUBLIC_URL,
+  audience,
 });
 
-const publish = async (send?: SendEmail) => {
+const publish = async (send?: SendEmail, audience?: IssueAudience) => {
   const lines: string[] = [];
-  const ok = await runIssuePublish(sql, deps(send), (line) => lines.push(line));
+  const ok = await runIssuePublish(sql, deps(send, audience), (line) => lines.push(line));
   return { ok, lines };
 };
 
-const retry = async (send?: SendEmail) => {
+const retry = async (send?: SendEmail, audience?: IssueAudience) => {
   const lines: string[] = [];
-  const ok = await runIssueRetry(sql, deps(send), (line) => lines.push(line));
+  const ok = await runIssueRetry(sql, deps(send, audience), (line) => lines.push(line));
   return { ok, lines };
 };
 
@@ -732,5 +740,76 @@ describe("two runs at once", () => {
     );
 
     expect(outcome).toEqual({ acquired: true, value: { acquired: false } });
+  });
+});
+
+describe("operator-only audience", () => {
+  const OPERATOR = "operator@example.com";
+
+  it("the CLI's audience is the operator until the issue page is public", async () => {
+    const { ISSUE_AUDIENCE } = await import("../../src/core/issue.ts");
+    expect(ISSUE_AUDIENCE).toBe("operator");
+  });
+
+  it("selects only the operator as owed, while the all-subscribers path still selects everyone", async () => {
+    await ensureOperator(sql, OPERATOR);
+    await signUp("alice@example.com");
+    const draft = await openAnnotatedDraft();
+    await publishDraft(sql);
+
+    const operatorOnly = await subscribersAwaitingIssue(sql, draft.id, "email", "operator");
+    const everyone = await subscribersAwaitingIssue(sql, draft.id, "email", "subscribers");
+
+    expect(operatorOnly.map((row) => row.email)).toEqual([OPERATOR]);
+    expect(everyone.map((row) => row.email).sort()).toEqual(["alice@example.com", OPERATOR]);
+  });
+
+  it(
+    "publishes to the operator only and says how many confirmed subscribers were left out, as a count",
+    SLOW_SMTP,
+    async () => {
+      await ensureOperator(sql, OPERATOR);
+      await signUp("alice@example.com");
+      await signUp("bob@example.com");
+      await requestSubscription(sql, "pending@example.com");
+      await openAnnotatedDraft();
+
+      const { ok, lines } = await publish(undefined, "operator");
+
+      expect(ok).toBe(true);
+      expect(await recipients()).toEqual([OPERATOR]);
+      expect(lines).toContain("issue #1: 1 sent, 0 failed");
+      expect(lines).toContain(
+        "2 confirmed subscribers were left out because the issue page is open to the operator only",
+      );
+      expect(lines.join("\n")).not.toContain("alice@example.com");
+    },
+  );
+
+  it("says nothing about left-out subscribers when there are none", SLOW_SMTP, async () => {
+    await ensureOperator(sql, OPERATOR);
+    await openAnnotatedDraft();
+
+    const { lines } = await publish(undefined, "operator");
+
+    expect(lines.join("\n")).not.toContain("left out");
+  });
+
+  it("does not count other subscribers as owed or out of retries, so the retry report stays quiet", async () => {
+    await ensureOperator(sql, OPERATOR);
+    const aliceId = await signUp("alice@example.com");
+    const draft = await openAnnotatedDraft();
+    // Alice would be out of retries if she were in the audience.
+    expect((await publish(failingFor("alice@example.com"), "subscribers")).ok).toBe(false);
+    for (let attempt = 1; attempt < MAX_FAILED_DELIVERIES; attempt += 1) {
+      await retry(failingFor("alice@example.com"), "subscribers");
+    }
+    expect(await subscribersOutOfRetries(sql, draft.id, "email", "subscribers")).toEqual([aliceId]);
+    expect(await subscribersOutOfRetries(sql, draft.id, "email", "operator")).toEqual([]);
+
+    const { ok, lines } = await retry(mustNotSend, "operator");
+
+    expect(ok).toBe(true);
+    expect(lines.join("\n")).not.toContain(aliceId);
   });
 });

@@ -1,4 +1,4 @@
-import { isUnannotated } from "../core/issue.ts";
+import { ISSUE_AUDIENCE, isUnannotated, type IssueAudience } from "../core/issue.ts";
 import type { SendEmail } from "../delivery/email.ts";
 import { renderIssueEmail } from "../delivery/issue-email.ts";
 import { curateUrl, issueUrl, unsubscribeUrl } from "../delivery/links.ts";
@@ -17,6 +17,7 @@ import {
   type PublishRequirement,
   recordIssueDelivery,
   subscribersAwaitingIssue,
+  subscribersLeftOutOfIssue,
   subscribersOutOfRetries,
   withIssueSendLock,
 } from "../store/issue.ts";
@@ -200,6 +201,8 @@ export interface PublishDeps {
   send: SendEmail;
   from: string;
   publicUrl: string;
+  /** Who receives the issue; the commands leave it out and get `ISSUE_AUDIENCE`. */
+  audience?: IssueAudience;
 }
 
 /** The only channel an issue goes out on; the column exists so a second one is additive. */
@@ -235,8 +238,9 @@ const sendOwedIssues = async (
   let ok = true;
   let attempted = 0;
   let gaveUp = 0;
+  const audience = deps.audience ?? ISSUE_AUDIENCE;
   for (const { id, number } of await listPublishedIssues(sql)) {
-    const pending = await subscribersAwaitingIssue(sql, id, ISSUE_CHANNEL);
+    const pending = await subscribersAwaitingIssue(sql, id, ISSUE_CHANNEL, audience);
     if (pending.length > 0) {
       // Loaded only for an issue somebody is owed: most published issues are
       // long since delivered and need no rendering.
@@ -285,7 +289,7 @@ const sendOwedIssues = async (
 
     // Asked after the sends, so a subscriber whose last allowed attempt just
     // failed is reported in the same run instead of one run later.
-    const exhausted = await subscribersOutOfRetries(sql, id, ISSUE_CHANNEL);
+    const exhausted = await subscribersOutOfRetries(sql, id, ISSUE_CHANNEL, audience);
     if (exhausted.length > 0) {
       const who =
         exhausted.length === 1 ? "1 subscriber has" : `${exhausted.length} subscribers have`;
@@ -375,7 +379,19 @@ const publishAndSend = async (
   if (isUnannotated(published.items)) {
     write("warning: no included item has a note, so this issue reads as a changelog");
   }
-  return (await sendOwedIssues(sql, deps, write)).ok;
+  const summary = await sendOwedIssues(sql, deps, write);
+  const leftOut = await subscribersLeftOutOfIssue(
+    sql,
+    publication.id,
+    deps.audience ?? ISSUE_AUDIENCE,
+  );
+  if (leftOut > 0) {
+    write(
+      `${leftOut} confirmed ${leftOut === 1 ? "subscriber was" : "subscribers were"} left out ` +
+        "because the issue page is open to the operator only",
+    );
+  }
+  return summary.ok;
 };
 
 /**
