@@ -249,7 +249,7 @@ test.describe("once the issue is published", () => {
     await context.close();
   });
 
-  test("the operator reads the issue grouped by section, with notes, links and the window in UTC", async ({
+  test("the operator reads the issue grouped by section, with notes, links and the dates it covers", async ({
     browser,
   }) => {
     const { context, page, authRequests } = await openPage(browser);
@@ -259,7 +259,11 @@ test.describe("once the issue is published", () => {
     await expect(article.getByRole("heading", { level: 2 })).toHaveText(
       `Issue #${issueNumber}: ${ISSUE_TITLE}`,
     );
-    await expect(article.getByText("(UTC)")).toBeVisible();
+    // The tagline and the dates are one sentence, said once on the page.
+    await expect(article.locator(".issue__standfirst")).toHaveText(
+      /^What changed across the web platform between \d{1,2} \w+ \d{4} and \d{1,2} \w+ \d{4}\.$/,
+    );
+    await expect(page.getByText("What changed across the web platform")).toHaveCount(1);
     await expect(article.getByText("A first paragraph.")).toBeVisible();
     await expect(article.getByText("A second paragraph.")).toBeVisible();
     await expect(summary(page, 0)).toBeVisible();

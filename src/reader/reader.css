@@ -233,6 +233,7 @@ body {
 }
 
 .curation__window,
+.issue__standfirst,
 .curation__count,
 .curation__shown {
   margin: var(--space-xs) 0 var(--space-m);

@@ -7,6 +7,7 @@ import { parseIssuePath } from "./issue-path.ts";
 import { IssuePage } from "./issue-page.tsx";
 import { SignupForm } from "./signup-form.tsx";
 import { getReaderClient } from "./supabase.ts";
+import { TAGLINE } from "./tagline.ts";
 import { CONFIRM_ACTION, TokenAction, UNSUBSCRIBE_ACTION } from "./token-action.tsx";
 
 type LoadState =
@@ -77,7 +78,7 @@ const View = () => {
   const token = new URLSearchParams(search).get("token") || null;
 
   if (pathname === "/curate") return <Curate />;
-  if (pathname === "/issues" || pathname.startsWith("/issues/")) {
+  if (isIssuePath(pathname)) {
     const number = parseIssuePath(pathname);
     return number === null ? <NotFound /> : <IssuePage number={number} />;
   }
@@ -86,11 +87,15 @@ const View = () => {
   return <LatestDigest />;
 };
 
+const isIssuePath = (pathname: string): boolean =>
+  pathname === "/issues" || pathname.startsWith("/issues/");
+
 export const App = () => (
   <main className="reader">
     <header className="reader__masthead">
       <h1 className="reader__title">Platform Pulse</h1>
-      <p className="reader__tagline">What changed across the web platform</p>
+      {/* An issue page says the tagline itself, joined to the dates it covers. */}
+      {!isIssuePath(window.location.pathname) && <p className="reader__tagline">{TAGLINE}</p>}
     </header>
     <View />
   </main>
