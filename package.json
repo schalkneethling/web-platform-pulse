@@ -40,11 +40,11 @@
     "knip": "^6.46.1",
     "typescript": "~7.0.2",
     "varlock": "^1.26.0",
-    "vite": "npm:@voidzero-dev/vite-plus-core@0.2.2",
-    "vite-plus": "0.2.7"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@0.2.2"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
   },
   "devEngines": {
     "runtime": {
