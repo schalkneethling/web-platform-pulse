@@ -139,18 +139,21 @@ days. A digest that fails to deliver is retried on five runs and then left.
 ## The weekly issue
 
 The daily digest is the operator's monitoring tool. The weekly issue is one
-short email that every confirmed subscriber receives once. It names up to five
-highlights and links to the full issue, which the operator reads and rates on
-its own page (see "The issue page at `/issues/<number>`"):
+short email, sent once per issue. It names up to five highlights and links to
+the full issue, which the operator reads and rates on its own page (see "The
+issue page at `/issues/<number>`"). Until that page is readable by subscribers,
+the email goes to the operator only (see "The issue email"). An AI agent now
+curates and publishes the issue from a local session; the pipeline below is what
+it runs, and `/curate` remains for editing a draft by hand:
 
 ```
 issue open     Sunday 06:00 UTC (issue.yml) or by hand: a draft, pre-filled with
      │         the week's twelve top-ranked events
-/curate        in the reader: title, intro, which events, their section, a note on each
+/curate        in the reader, optional manual edits: title, intro, which events, their section, a note on each
      │
 issue preview  the draft mailed to the operator, subject marked [Preview], linking to /curate
      │
-issue publish  status becomes published, every confirmed subscriber is mailed once,
+issue publish  status becomes published, the operator is mailed once (ISSUE_AUDIENCE),
      │         the email links to /issues/<number>
      │
 issue retry    any send that failed is sent again, for every published issue
@@ -190,9 +193,15 @@ Session pooler, not the Transaction pooler.
 
 `.github/workflows/issue.yml` runs `open` every Sunday at 06:00 UTC, which sends
 no mail, and lets you run `open`, `preview`, `publish`, `retry` or `discard` from
-the Actions tab. Publishing is never scheduled: a person decides when an issue goes out.
+the Actions tab. Publishing is never scheduled: it runs only when someone starts it, whether the
+agent from a local session or a person from the Actions tab.
 
 ### Curating at `/curate`
+
+The agent now writes the issue, so this page is no longer the normal way to make
+one. It still exists and still works: use it to edit a draft by hand, for
+example to fix a title or a note before `issue publish`. What follows describes
+the page as it stands.
 
 Open `/curate` on the reader and press "Sign in with Google". The reader asks
 the database whether that account is the operator. The database answers by the
@@ -236,7 +245,14 @@ sign in by storing a session minted with the local secret.
 
 ### The issue email
 
-The email is a notification, not the issue. It carries the issue's title, the
+The email is a notification, not the issue. Until the issue page is readable by
+subscribers it goes to the operator only: its "Read the full issue" link opens
+`/issues/<number>`, which only the operator can open, so mailing anyone else
+would send a link that fails. `ISSUE_AUDIENCE` in `src/core/issue.ts` holds this
+rule, and it changes to `"subscribers"` in the same commit that opens the page to
+them. While it is `"operator"`, `publish` prints how many confirmed subscribers
+were left out (a count, never addresses), and `retry` and the report of
+subscribers who ran out of attempts ignore them too. The email carries the issue's title, the
 intro when there is one, a "Highlights" list of at most five item titles, one
 sentence saying how many more items the full issue has when there are more, and
 a prominent "Read the full issue" link to `<PULSE_PUBLIC_URL>/issues/<number>`.

@@ -21,7 +21,7 @@ export interface IssueEmailOptions {
 }
 
 const PREVIEW_WARNING =
-  "No included item has a note yet, so this issue would read as a changelog. Add a sentence to each item that matters before publishing.";
+  "No included item has a note yet, so the issue page would read as a changelog. The email does not show notes: they appear on the issue page.";
 
 const PREVIEW_NOTICE = "This is a preview for the operator. It has not been sent to subscribers.";
 
