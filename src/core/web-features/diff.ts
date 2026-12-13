@@ -1,4 +1,5 @@
 import { withinColdStartWindow } from "../cold-start.ts";
+import { formatUtcDate } from "../dates.ts";
 import { deriveTaxonomy, themesForFeature, type GroupGraph } from "../taxonomy.ts";
 import type { CandidateEvent } from "../types.ts";
 
@@ -104,6 +105,23 @@ const featureUrl = (id: string): string => `https://webstatus.dev/features/${id}
 const baselineLabel = (value: BaselineValue): string =>
   value === "high" ? "Baseline widely available" : "Baseline newly available";
 
+/**
+ * The title carries the date of the status it announces: the high date for
+ * widely available, the low date for newly available. The two are 30 months
+ * apart, and the page the item links to has shown the low date beside
+ * "Widely available", so a title without a date leaves the reader to trust
+ * whichever they read last. A ranged date ("≤2022-09-24") is an upper bound,
+ * so it reads "on or before".
+ */
+const baselineTitle = (feature: IndexedFeature): string => {
+  const label = baselineLabel(feature.baseline);
+  const raw = feature.baseline === "high" ? feature.highDate : feature.lowDate;
+  const date = parseRangedDate(raw);
+  if (date === null) return `${feature.name} is now ${label}`;
+  const when = raw?.startsWith("≤") ? "on or before" : "on";
+  return `${feature.name} became ${label} ${when} ${formatUtcDate(date)}`;
+};
+
 interface DiffOptions {
   now: Date;
   observedAt: string;
@@ -121,7 +139,7 @@ const baselineCandidate = (
   return {
     type: "baseline-change",
     subject: { kind: "feature", id },
-    title: `${feature.name} is now ${baselineLabel(feature.baseline)}`,
+    title: baselineTitle(feature),
     before: { baseline: before },
     after: { baseline: feature.baseline },
     occurredAt,

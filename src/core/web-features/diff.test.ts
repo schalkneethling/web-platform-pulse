@@ -96,8 +96,7 @@ describe("diffWebFeatures", () => {
       correlationKey: "baseline:lh:high",
       taxonomy: ["css"],
     });
-    expect(event?.title).toContain("lh");
-    expect(event?.title).toMatch(/widely available/i);
+    expect(event?.title).toBe("lh unit became Baseline widely available on 21 May 2026");
     expect(event?.provenance).toEqual([
       {
         sourceId: "web-features",
@@ -118,7 +117,20 @@ describe("diffWebFeatures", () => {
       occurredAt: "2026-05-19",
       correlationKey: "baseline:container-style-queries:low",
     });
-    expect(event?.title).toMatch(/newly available/i);
+    expect(event?.title).toBe(
+      "Container style queries became Baseline newly available on 19 May 2026",
+    );
+  });
+
+  it("titles a transition that has no date without one", () => {
+    const undated = {
+      name: "Undated",
+      baseline: "low" as const,
+      support: {},
+      taxonomy: ["css"],
+    };
+    const [event] = diff({ undated: { ...undated, baseline: false } }, { undated });
+    expect(event?.title).toBe("Undated is now Baseline newly available");
   });
 
   it("treats a feature absent from the previous index as a new baseline entry", () => {
@@ -202,6 +214,9 @@ describe("diffWebFeatures", () => {
       const coldEvents = diff(null, index);
       expect(coldEvents).toHaveLength(1);
       expect(coldEvents[0]?.occurredAt).toBe("2026-06-08");
+      expect(coldEvents[0]?.title).toBe(
+        "Ranged became Baseline widely available on or before 8 June 2026",
+      );
     });
   });
 });
