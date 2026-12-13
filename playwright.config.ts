@@ -50,6 +50,15 @@ export default defineConfig({
       testMatch: "**/curate.spec.ts",
       dependencies: ["issue-rest", "issue-feedback-rest"],
     },
+    {
+      // After curate, which publishes issue 1: this spec opens the next draft
+      // from the events it seeds, so it must not overlap anything that holds
+      // the draft slot, and its window starts where curate's issue ended.
+      name: "issue-reader",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: "**/issue-reader.spec.ts",
+      dependencies: ["curate"],
+    },
   ],
   webServer: {
     command: `vp dev --port ${PORT} --strictPort`,

@@ -1,4 +1,4 @@
-import type { BrowserContext } from "@playwright/test";
+import type { Browser, BrowserContext } from "@playwright/test";
 import { authenticatedToken } from "../scripts/dev-rest.ts";
 
 /** Where supabase-js keeps the curator's session. It is the `storageKey` the
@@ -56,4 +56,20 @@ export const signInAs = async (
     { key: STORAGE_KEY, value: JSON.stringify(session) },
   );
   return { accessToken };
+};
+
+/**
+ * A page signed in as `userId`, and the auth-server requests it makes. The
+ * seeded session never needs the auth server, so a spec asserts the list stays
+ * empty: a request there would mean the page tried to refresh or sign in.
+ */
+export const signedInPage = async (browser: Browser, userId: string, email?: string) => {
+  const context = await browser.newContext();
+  const session = await signInAs(context, userId, email);
+  const page = await context.newPage();
+  const authRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/auth/v1/")) authRequests.push(request.url());
+  });
+  return { context, page, session, authRequests };
 };
