@@ -229,6 +229,7 @@ interface FakeOptions {
   events?: ChangeEventRow[];
   eventPages?: ChangeEventRow[][];
   feedback?: FeedbackRow[];
+  feedbackPages?: FeedbackRow[][];
   feedbackError?: { message: string };
   rpcError?: { code: string; message: string } | "throw";
 }
@@ -238,8 +239,7 @@ const chain = (call: Call, result: () => unknown) => {
   for (const name of ["select", "eq", "gte", "lt", "order", "range"]) {
     builder[name] = (...args: unknown[]) => {
       call.steps.push([name, args]);
-      // The feedback query has no terminator, so it settles on `eq`.
-      return name === "eq" && call.table === "issue_feedback" ? Promise.resolve(result()) : builder;
+      return builder;
     };
   }
   builder.maybeSingle = () => {
@@ -257,6 +257,7 @@ const fakeClient = (options: FakeOptions = {}) => {
   const calls: Call[] = [];
   const rpcs: { name: string; args: unknown }[] = [];
   let page = 0;
+  let feedbackPage = 0;
   const client = {
     auth: {
       getSession: () =>
@@ -274,7 +275,10 @@ const fakeClient = (options: FakeOptions = {}) => {
           return { data: options.issue ?? null, error: options.issueError ?? null };
         }
         if (table === "issue_feedback") {
-          return { data: options.feedback ?? [], error: options.feedbackError ?? null };
+          const data = options.feedbackPages
+            ? (options.feedbackPages[feedbackPage++] ?? [])
+            : (options.feedback ?? []);
+          return { data, error: options.feedbackError ?? null };
         }
         if (options.eventPages) return { data: options.eventPages[page++] ?? [], error: null };
         return { data: options.events ?? [], error: null };
@@ -352,6 +356,33 @@ describe("fetchReview", () => {
     expect(events.steps).toContainEqual(["lt", ["first_observed_at", "2026-06-10T00:00:00+00:00"]]);
     const feedback = calls.find((c) => c.table === "issue_feedback")!;
     expect(feedback.steps).toContainEqual(["eq", ["issue_id", "i1"]]);
+  });
+
+  it("reads feedback a page at a time, so a window past the API's row limit is not cut short", async () => {
+    // PostgREST returns at most 1000 rows a request and says nothing when it
+    // stops there. One row per event can pass that in a large window.
+    const rows = (from: number, count: number): FeedbackRow[] =>
+      Array.from({ length: count }, (_, index) => ({
+        event_id: `e${from + index}`,
+        verdict: "missed",
+        reason_kind: null,
+        comment: null,
+      }));
+    const { client, calls } = fakeClient({
+      issue: issueRow(),
+      feedbackPages: [rows(0, 1000), rows(1000, 2)],
+    });
+    const result = await fetchReview(client, 3);
+
+    expect(result.status).toBe("ready");
+    const reads = calls.filter((c) => c.table === "issue_feedback");
+    expect(reads.map((c) => c.steps.find(([name]) => name === "range")![1])).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+    // A stable order is what makes consecutive ranges disjoint.
+    expect(reads[0]!.steps).toContainEqual(["order", ["event_id"]]);
+    expect(reads[0]!.steps).toContainEqual(["eq", ["issue_id", "i1"]]);
   });
 
   it("surfaces a failed feedback read, because showing no votes for an outage would invite voting twice", async () => {

@@ -9,7 +9,7 @@ import { groupBySection, type Section, type SectionGroup } from "../core/issue.t
 import { safeHttpUrl, sourceName } from "../core/provenance.ts";
 import type { ChangeEvent } from "../core/types.ts";
 import { CHANGE_EVENT_SELECT, iso, toEvent, type ChangeEventRow } from "./digest-source.ts";
-import { fetchWindowEvents, write } from "./issue-source.ts";
+import { fetchWindowEvents, PAGE_SIZE, write } from "./issue-source.ts";
 
 export type Verdict = "up" | "down" | "missed";
 export type ReasonKind = "item" | "writeup";
@@ -112,6 +112,30 @@ const REVIEW_SELECT = `
 
 const FEEDBACK_SELECT = "event_id, verdict, reason_kind, comment";
 
+/**
+ * Every feedback row of one issue, a page at a time as `fetchWindowEvents`
+ * does. There is one row per rated event, and the window's events are what
+ * that function has to page, so a large window can pass PostgREST's 1000-row
+ * limit here too, and a request that hit it would return the first 1000 rows
+ * without an error, showing the rest as unrated.
+ */
+const fetchFeedback = async (client: SupabaseClient, issueId: string): Promise<FeedbackRow[]> => {
+  const rows: FeedbackRow[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await client
+      .from("issue_feedback")
+      .select(FEEDBACK_SELECT)
+      .eq("issue_id", issueId)
+      // A stable order is what makes consecutive ranges disjoint.
+      .order("event_id")
+      .range(from, from + PAGE_SIZE - 1)
+      .overrideTypes<FeedbackRow[], { merge: false }>();
+    if (error) throw new Error(error.message);
+    rows.push(...data);
+    if (data.length < PAGE_SIZE) return rows;
+  }
+};
+
 const feedbackOf = (row: FeedbackRow | undefined, allowed: Verdict[]): Feedback | null =>
   row && allowed.includes(row.verdict)
     ? { verdict: row.verdict, reasonKind: row.reason_kind, comment: row.comment ?? "" }
@@ -212,15 +236,9 @@ export const fetchReview = async (client: SupabaseClient, number: number): Promi
 
   const [events, stored] = await Promise.all([
     fetchWindowEvents(client, issue.window_start, issue.window_end),
-    // One row per event the operator has rated; far below the API's
-    // 1000-row page even for a large window, so one request is enough.
-    client.from("issue_feedback").select(FEEDBACK_SELECT).eq("issue_id", issue.id),
+    fetchFeedback(client, issue.id),
   ]);
-  if (stored.error) throw new Error(stored.error.message);
-  return {
-    status: "ready",
-    review: toReview(issue, events, (stored.data ?? []) as FeedbackRow[]),
-  };
+  return { status: "ready", review: toReview(issue, events, stored) };
 };
 
 /** What the operator chose. A field that is absent is sent as null. */
