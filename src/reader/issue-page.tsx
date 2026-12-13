@@ -15,6 +15,7 @@ import { usePendingGroups } from "./leave-warning.ts";
 import { SignOut, useSignedIn } from "./operator-session.tsx";
 import { EVENTS_PER_PAGE } from "./paging.ts";
 import { getCuratorClient } from "./supabase.ts";
+import { TAGLINE } from "./tagline.ts";
 
 type LoadState = { status: "loading" } | { status: "error" } | ReviewState;
 
@@ -139,9 +140,12 @@ const IssueReview = ({ review }: ReviewProps) => {
         <h2 className="issue__title" id="issue-heading">
           {heading}
         </h2>
-        <p className="curation__window">
-          Covering <time dateTime={review.windowStart}>{formatUtcDate(review.windowStart)}</time> to{" "}
-          <time dateTime={review.windowEnd}>{formatUtcDate(review.windowEnd)}</time> (UTC).
+        {/* The masthead leaves its tagline out on this page (see App), so the
+            sentence is said once, with the dates this issue covers. */}
+        <p className="issue__standfirst">
+          {TAGLINE} between{" "}
+          <time dateTime={review.windowStart}>{formatUtcDate(review.windowStart)}</time> and{" "}
+          <time dateTime={review.windowEnd}>{formatUtcDate(review.windowEnd)}</time>.
         </p>
         {paragraphs(review.intro).map((paragraph) => (
           <p className="issue__intro" key={paragraph}>
