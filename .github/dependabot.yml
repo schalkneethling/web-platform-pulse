@@ -27,6 +27,12 @@ updates:
           - "react-dom"
           - "@types/react"
           - "@types/react-dom"
+      # The @varlock plugins declare peer ranges on varlock itself, so a plugin
+      # bump alone can leave varlock below the version it needs.
+      varlock:
+        patterns:
+          - "varlock"
+          - "@varlock/*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
