@@ -71,5 +71,9 @@ export type IssueAudience = "operator" | "subscribers";
  * page (`/issues/<number>`), which only the operator can open, so every other
  * subscriber would get a link they cannot use. This changes to "subscribers"
  * in the same commit that makes the issue page readable by subscribers.
+ *
+ * Changing it has a second effect to decide on then: a subscriber left out of
+ * an issue has no delivery row for it, so the next `issue retry` treats every
+ * past issue published after they confirmed as owed and mails them all.
  */
 export const ISSUE_AUDIENCE: IssueAudience = "operator";
