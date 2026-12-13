@@ -119,8 +119,8 @@ const MONTHS = [
   "December",
 ];
 
-const LH_TITLE = "lh unit is now Baseline widely available";
-const QUERIES_TITLE = "Container style queries is now Baseline newly available";
+const LH_TITLE = "lh unit became Baseline widely available on 21 May 2026";
+const QUERIES_TITLE = "Container style queries became Baseline newly available on 19 May 2026";
 
 // ---------------------------------------------------------------------------
 
