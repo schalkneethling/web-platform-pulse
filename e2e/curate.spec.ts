@@ -636,10 +636,17 @@ test.describe("with a draft open", () => {
       "[Preview] Platform Pulse #1: Anchors, and what else shipped",
     );
     const preview = await bodyOf(previews[0]!);
+    // Only five items are named; the sentence says how many the issue has beyond them.
+    const more = `The full issue has ${counts!.included - 5} more items.`;
     for (const body of [preview.text, preview.html]) {
-      expect(body).toContain(note);
-      expect(body).toContain(included);
+      expect(body).toContain("Highlights");
+      expect(body).toContain(more);
       expect(body).not.toContain(LH_TITLE);
+      // The email is short: the note stays on the page, and a draft's link
+      // opens the curation page because a draft has no issue page.
+      expect(body).not.toContain(note);
+      expect(body).toContain("https://pulse.example.com/curate");
+      expect(body).not.toContain("https://pulse.example.com/issues/");
     }
 
     // Publish to a subscriber who confirmed before the issue went out.
@@ -670,10 +677,14 @@ test.describe("with a draft open", () => {
     expect(published[0]!.Subject).toBe("Platform Pulse #1: Anchors, and what else shipped");
     const email = await bodyOf(published[0]!);
     for (const body of [email.text, email.html]) {
-      expect(body).toContain(note);
-      expect(body).toContain(included);
+      expect(body).toContain("Highlights");
+      expect(body).toContain(more);
       expect(body).not.toContain(LH_TITLE);
+      expect(body).not.toContain(note);
+      expect(body).toContain("https://pulse.example.com/issues/1");
+      expect(body).not.toContain("https://pulse.example.com/curate");
     }
+    expect(email.text).toContain("Read the full issue: https://pulse.example.com/issues/1");
     expect(email.text).not.toContain("[Preview]");
 
     // A retry sends nothing, because everyone already has the issue.
