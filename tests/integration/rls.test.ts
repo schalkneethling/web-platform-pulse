@@ -7,7 +7,15 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { CandidateEvent } from "../../src/core/types.ts";
 import { type Queryable, connect } from "../../src/store/db.ts";
-import { annotateItem, excludeEvent, includeEvent, setHeading } from "../../src/store/issue.ts";
+import {
+  annotateItem,
+  clearIssueFeedback,
+  excludeEvent,
+  includeEvent,
+  setHeading,
+  setIssueFeedback,
+  setItemRationale,
+} from "../../src/store/issue.ts";
 import {
   assembleDigest,
   confirmSubscription,
@@ -247,6 +255,7 @@ describe("the policy layer itself", () => {
       "event_source",
       "issue",
       "issue_delivery",
+      "issue_feedback",
       "issue_item",
       "source",
       "source_state",
@@ -339,7 +348,7 @@ describe("the policy layer itself", () => {
     ]);
   });
 
-  it("grants the operator a select policy on exactly four tables, and no policy on a write", async () => {
+  it("grants the operator a select policy on exactly five tables, and no policy on a write", async () => {
     const policies = await sql<{ tablename: string; cmd: string; roles: string[] }[]>`
       select tablename, cmd, roles::text[] from pg_policies
       where schemaname = 'public' and roles @> array['authenticated']::name[]
@@ -349,6 +358,7 @@ describe("the policy layer itself", () => {
       { tablename: "change_event", cmd: "SELECT", roles: ["authenticated"] },
       { tablename: "event_source", cmd: "SELECT", roles: ["authenticated"] },
       { tablename: "issue", cmd: "SELECT", roles: ["authenticated"] },
+      { tablename: "issue_feedback", cmd: "SELECT", roles: ["authenticated"] },
       { tablename: "issue_item", cmd: "SELECT", roles: ["authenticated"] },
     ]);
   });
@@ -398,7 +408,7 @@ describe("the policy layer itself", () => {
     ).rejects.toThrow("roll back");
   });
 
-  it("gives authenticated select on four tables and no write privilege anywhere", async () => {
+  it("gives authenticated select on five tables and no write privilege anywhere", async () => {
     // Supabase's default privileges would hand authenticated every grant on
     // every table; locally nothing is granted by default, so assert the end
     // state the migrations must reach there.
@@ -416,6 +426,7 @@ describe("the policy layer itself", () => {
       { relname: "change_event", privilege: "select" },
       { relname: "event_source", privilege: "select" },
       { relname: "issue", privilege: "select" },
+      { relname: "issue_feedback", privilege: "select" },
       { relname: "issue_item", privilege: "select" },
     ]);
     // No column-level grant sneaks digest.subscriber_id back in.
@@ -429,7 +440,7 @@ describe("the policy layer itself", () => {
     }
   });
 
-  it("leaves authenticated with exactly the four curation functions and the identity check", async () => {
+  it("leaves authenticated with exactly the four curation functions, the two feedback functions and the identity check", async () => {
     const executable = await sql<{ proname: string }[]>`
       select p.proname from pg_proc p
       join pg_namespace n on n.oid = p.pronamespace
@@ -439,8 +450,10 @@ describe("the policy layer itself", () => {
     expect(executable).toEqual([
       { proname: "is_operator_request" },
       { proname: "issue_annotate_item" },
+      { proname: "issue_clear_feedback" },
       { proname: "issue_exclude_event" },
       { proname: "issue_include_event" },
+      { proname: "issue_set_feedback" },
       { proname: "issue_set_heading" },
     ]);
   });
@@ -679,6 +692,11 @@ describe("the operator's curation access", () => {
       "insert into issue_item (issue_id, event_id, position, section) select id, (select id from change_event limit 1), 99, 'lead' from issue",
       "delete from issue_item",
       "update change_event set title = 'direct'",
+      "update issue_item set rationale = 'direct'",
+      "insert into issue_feedback (issue_id, event_id, verdict) select issue_id, event_id, 'up' from issue_item",
+      "update issue_feedback set verdict = 'down'",
+      "delete from issue_feedback",
+      "truncate issue_feedback",
     ]) {
       await expect(
         asAuthenticated(claimsFor(), (tx) => tx.unsafe(statement)),
@@ -688,7 +706,7 @@ describe("the operator's curation access", () => {
   });
 
   it("denies anon the issue tables, issue_delivery and every curation function", async () => {
-    for (const table of ["issue", "issue_item", "issue_delivery"]) {
+    for (const table of ["issue", "issue_item", "issue_delivery", "issue_feedback"]) {
       await expect(
         asAnon((tx) => tx.unsafe(`select * from ${table}`)),
         table,
@@ -707,5 +725,422 @@ describe("the operator's curation access", () => {
 
   it("lets only the table owner read issue_delivery", async () => {
     expect(await sql`select count(*)::int as n from issue_delivery`).toMatchObject([{ n: 0 }]);
+  });
+});
+
+describe("the operator's feedback access", () => {
+  // Feedback is a review of a published issue, so the fixture publishes one:
+  // `eventId` is an included item and `otherId`, observed in the same window,
+  // is an event the curator left out.
+  let issueId: string;
+  let eventId: string;
+  let otherId: string;
+
+  beforeEach(async () => {
+    await ingestCandidates(sql, [
+      {
+        ...candidate(),
+        subject: { kind: "feature", id: "other" },
+        title: "other was left out",
+        dedupeKey: "web-features:baseline:other:low->high",
+        correlationKey: "baseline:other:high",
+      },
+    ]);
+    [{ id: eventId }] = await sql<{ id: string }[]>`
+      select id from change_event where title like 'lh unit%'
+    `;
+    [{ id: otherId }] = await sql<{ id: string }[]>`
+      select id from change_event where title = 'other was left out'
+    `;
+    [{ id: issueId }] = await sql<{ id: string }[]>`
+      insert into issue (number, window_start, window_end)
+      values (1, now() - interval '1 day', now() + interval '1 day') returning id
+    `;
+    await includeEvent(sql, issueId, eventId);
+    await sql`
+      update issue set status = 'published', published_at = now(), title = 'Published'
+      where id = ${issueId}
+    `;
+  });
+
+  const feedbackRows = () =>
+    sql<
+      { event_id: string; verdict: string; reason_kind: string | null; comment: string | null }[]
+    >`
+      select event_id, verdict, reason_kind, comment from issue_feedback order by verdict
+    `;
+
+  it("lets the operator read published issues and their items through the existing policies", async () => {
+    // Migration 10's read policies are operator-wide, not draft-only, so migration
+    // 12 adds none for them.
+    expect(await asAuthenticated(claimsFor(), (tx) => tx`select status from issue`)).toEqual([
+      { status: "published" },
+    ]);
+    expect(await asAuthenticated(claimsFor(), (tx) => tx`select included from issue_item`)).toEqual(
+      [{ included: true }],
+    );
+  });
+
+  it("lets the operator read the rationale of an item", async () => {
+    const [draft] = await sql<{ id: string }[]>`
+      insert into issue (number, window_start, window_end)
+      values (2, now() + interval '1 day', now() + interval '2 days') returning id
+    `;
+    await sql`
+      insert into issue_item (issue_id, event_id, position, section, rationale)
+      values (${draft!.id}, ${eventId}, 1, 'watch', 'Rule 7')
+    `;
+    expect(
+      await asAuthenticated(
+        claimsFor(),
+        (tx) => tx`select rationale from issue_item where issue_id = ${draft!.id}`,
+      ),
+    ).toEqual([{ rationale: "Rule 7" }]);
+  });
+
+  it("lets the operator give, change and clear feedback", async () => {
+    await asAuthenticated(claimsFor(), async (tx) => {
+      await setIssueFeedback(tx, issueId, eventId, "up", null, "Good one");
+      await setIssueFeedback(tx, issueId, otherId, "missed", null, null);
+    });
+    expect(await feedbackRows()).toEqual([
+      { event_id: otherId, verdict: "missed", reason_kind: null, comment: null },
+      { event_id: eventId, verdict: "up", reason_kind: null, comment: "Good one" },
+    ]);
+
+    await asAuthenticated(claimsFor(), (tx) =>
+      setIssueFeedback(tx, issueId, eventId, "down", "writeup", "  Rewrite it \n"),
+    );
+    expect(await feedbackRows()).toContainEqual({
+      event_id: eventId,
+      verdict: "down",
+      reason_kind: "writeup",
+      comment: "Rewrite it",
+    });
+    expect(await sql`select count(*)::int as n from issue_feedback`).toMatchObject([{ n: 2 }]);
+
+    await asAuthenticated(claimsFor(), (tx) => clearIssueFeedback(tx, issueId, eventId));
+    expect(await feedbackRows()).toEqual([
+      { event_id: otherId, verdict: "missed", reason_kind: null, comment: null },
+    ]);
+  });
+
+  it("lets the operator read the feedback and nobody else", async () => {
+    await setIssueFeedback(sql, issueId, eventId, "up", null, null);
+    expect(
+      await asAuthenticated(claimsFor(), (tx) => tx`select verdict from issue_feedback`),
+    ).toEqual([{ verdict: "up" }]);
+    expect(
+      await asAuthenticated(
+        claimsFor({ sub: STRANGER_USER_ID }),
+        (tx) => tx`select verdict from issue_feedback`,
+      ),
+    ).toHaveLength(0);
+    await expect(asAnon((tx) => tx`select verdict from issue_feedback`)).rejects.toThrow(
+      /permission denied/i,
+    );
+  });
+
+  it("refuses a signed-in user who is not the operator, on both functions", async () => {
+    const stranger = claimsFor({ sub: STRANGER_USER_ID });
+    await expect(
+      asAuthenticated(stranger, (tx) => setIssueFeedback(tx, issueId, eventId, "up", null, null)),
+    ).rejects.toMatchObject({ code: "42501", message: /only the operator may give feedback/ });
+    await setIssueFeedback(sql, issueId, eventId, "up", null, null);
+    await expect(
+      asAuthenticated(stranger, (tx) => clearIssueFeedback(tx, issueId, eventId)),
+    ).rejects.toMatchObject({ code: "42501" });
+    expect(await feedbackRows()).toHaveLength(1);
+  });
+
+  it("refuses anon on both functions", async () => {
+    await expect(
+      asAnon((tx) => setIssueFeedback(tx, issueId, eventId, "up", null, null)),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(asAnon((tx) => clearIssueFeedback(tx, issueId, eventId))).rejects.toThrow(
+      /permission denied/i,
+    );
+  });
+
+  it("refuses an operator's token that is not the operator's id", async () => {
+    // The operator's address under another user's id, the case migration 10 guards.
+    await expect(
+      asAuthenticated(claimsFor({ sub: STRANGER_USER_ID, email: "operator@example.com" }), (tx) =>
+        setIssueFeedback(tx, issueId, eventId, "up", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("rejects feedback on a draft issue with the wrong-state code", async () => {
+    const [draft] = await sql<{ id: string }[]>`
+      insert into issue (number, window_start, window_end)
+      values (2, now() + interval '1 day', now() + interval '2 days') returning id
+    `;
+    // Inserted directly: the draft's window is in the future, so `includeEvent`
+    // would refuse an event observed now.
+    await sql`
+      insert into issue_item (issue_id, event_id, position, section)
+      values (${draft!.id}, ${eventId}, 1, 'watch')
+    `;
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, draft!.id, eventId, "up", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "55000" });
+    expect(await feedbackRows()).toHaveLength(0);
+  });
+
+  it("rejects an issue that does not exist", async () => {
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, "00000000-0000-0000-0000-000000000000", eventId, "up", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "P0002" });
+  });
+
+  it.each(["up", "down"] as const)(
+    "rejects %s on an event that is not an item",
+    async (verdict) => {
+      await expect(
+        asAuthenticated(claimsFor(), (tx) =>
+          setIssueFeedback(tx, issueId, otherId, verdict, null, null),
+        ),
+      ).rejects.toMatchObject({ code: "P0002" });
+      expect(await feedbackRows()).toHaveLength(0);
+    },
+  );
+
+  it("rejects up on an item the curator excluded, because subscribers never saw it", async () => {
+    await sql`update issue_item set included = false where issue_id = ${issueId}`;
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, issueId, eventId, "up", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "P0002" });
+  });
+
+  it("accepts missed on an excluded item, which is the event the curator dropped", async () => {
+    await sql`update issue_item set included = false where issue_id = ${issueId}`;
+    await asAuthenticated(claimsFor(), (tx) =>
+      setIssueFeedback(tx, issueId, eventId, "missed", null, null),
+    );
+    expect(await feedbackRows()).toMatchObject([{ verdict: "missed" }]);
+  });
+
+  it("rejects missed on an included item", async () => {
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, issueId, eventId, "missed", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "22023", message: /already an included item/ });
+  });
+
+  it("rejects missed on an event outside the window, treating the end as exclusive", async () => {
+    await sql`
+      update change_event set first_observed_at = (select window_start from issue) - interval '1 second'
+      where id = ${otherId}
+    `;
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, issueId, otherId, "missed", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "22023", message: /not observed in the window/ });
+
+    await sql`
+      update change_event set first_observed_at = (select window_end from issue) where id = ${otherId}
+    `;
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, issueId, otherId, "missed", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "22023" });
+
+    // The start is inclusive.
+    await sql`
+      update change_event set first_observed_at = (select window_start from issue) where id = ${otherId}
+    `;
+    await asAuthenticated(claimsFor(), (tx) =>
+      setIssueFeedback(tx, issueId, otherId, "missed", null, null),
+    );
+    expect(await feedbackRows()).toHaveLength(1);
+  });
+
+  it("rejects missed on an event that does not exist", async () => {
+    await expect(
+      asAuthenticated(claimsFor(), (tx) =>
+        setIssueFeedback(tx, issueId, "00000000-0000-0000-0000-000000000000", "missed", null, null),
+      ),
+    ).rejects.toMatchObject({ code: "P0002" });
+  });
+
+  it("drops the reason for a verdict other than down, and a blank comment becomes null", async () => {
+    await asAuthenticated(claimsFor(), (tx) =>
+      setIssueFeedback(tx, issueId, eventId, "up", "item", "  \n "),
+    );
+    expect(await feedbackRows()).toEqual([
+      { event_id: eventId, verdict: "up", reason_kind: null, comment: null },
+    ]);
+
+    // Changing a vote from down to up must not carry the old reason along.
+    await setIssueFeedback(sql, issueId, eventId, "down", "item", null);
+    expect(await feedbackRows()).toMatchObject([{ verdict: "down", reason_kind: "item" }]);
+    await setIssueFeedback(sql, issueId, eventId, "up", "item", null);
+    expect(await feedbackRows()).toMatchObject([{ verdict: "up", reason_kind: null }]);
+  });
+
+  it("replaces the vote on the same event and keeps created_at while moving updated_at", async () => {
+    await setIssueFeedback(sql, issueId, eventId, "up", null, null);
+    await sql`update issue_feedback set created_at = created_at - interval '1 hour', updated_at = updated_at - interval '1 hour'`;
+    const [before] = await sql<{ created_at: Date; updated_at: Date }[]>`
+      select created_at, updated_at from issue_feedback
+    `;
+    await setIssueFeedback(sql, issueId, eventId, "down", "item", null);
+    const [after] = await sql<{ created_at: Date; updated_at: Date }[]>`
+      select created_at, updated_at from issue_feedback
+    `;
+    expect(after!.created_at).toEqual(before!.created_at);
+    expect(after!.updated_at.getTime()).toBeGreaterThan(before!.updated_at.getTime());
+  });
+
+  it("enforces the vocabulary, the comment cap and the reason rule in the table itself", async () => {
+    await expect(
+      setIssueFeedback(sql, issueId, eventId, "sideways" as "up", null, null),
+    ).rejects.toThrow(/issue_feedback_verdict_check/);
+    await expect(
+      setIssueFeedback(sql, issueId, eventId, "down", "taste" as "item", null),
+    ).rejects.toThrow(/issue_feedback_reason_kind_check/);
+    await expect(
+      setIssueFeedback(sql, issueId, eventId, "up", null, "x".repeat(2001)),
+    ).rejects.toThrow(/issue_feedback_comment_check/);
+    await expect(
+      sql`insert into issue_feedback (issue_id, event_id, verdict, reason_kind)
+          values (${issueId}, ${eventId}, 'up', 'item')`,
+    ).rejects.toThrow(/issue_feedback_check/);
+    await expect(
+      sql`insert into issue_feedback (issue_id, event_id, verdict) values (${issueId}, ${eventId}, 'up'), (${issueId}, ${eventId}, 'down')`,
+    ).rejects.toThrow(/issue_feedback_pkey/);
+  });
+
+  it("clearing a vote that does not exist changes nothing", async () => {
+    await asAuthenticated(claimsFor(), (tx) => clearIssueFeedback(tx, issueId, eventId));
+    expect(await feedbackRows()).toHaveLength(0);
+  });
+
+  it("deletes feedback with its issue and with its event", async () => {
+    await setIssueFeedback(sql, issueId, eventId, "up", null, null);
+    await setIssueFeedback(sql, issueId, otherId, "missed", null, null);
+    await sql`delete from change_event where id = ${otherId}`;
+    expect(await feedbackRows()).toHaveLength(1);
+    await sql`delete from issue where id = ${issueId}`;
+    expect(await feedbackRows()).toHaveLength(0);
+  });
+
+  it("evaluates the operator check once per query on issue_feedback", async () => {
+    const plan = await asAuthenticated(claimsFor(), async (tx) =>
+      (await tx.unsafe("explain (costs off) select * from issue_feedback"))
+        .map((row) => String(row["QUERY PLAN"]))
+        .join("\n"),
+    );
+    expect(plan).toMatch(/InitPlan/);
+    expect(plan).not.toMatch(/Filter: .*is_operator_request/);
+  });
+
+  it("keeps the rationale writer out of reach of every API role", async () => {
+    // It is written through the database connection by the curator, so neither
+    // role may call it, even the operator.
+    await expect(
+      asAuthenticated(claimsFor(), (tx) => setItemRationale(tx, issueId, eventId, "Mine")),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(asAnon((tx) => setItemRationale(tx, issueId, eventId, "Mine"))).rejects.toThrow(
+      /permission denied/i,
+    );
+  });
+});
+
+describe("migration 12 against Supabase's default grants", () => {
+  // Supabase grants every privilege on a new table or function in public to
+  // `anon` and `authenticated`; the local Postgres grants none, so a migration
+  // that forgot to revoke would pass every test above. `alter default
+  // privileges` is how a Supabase project does it, and it applies to objects
+  // created afterwards. The migration's own objects are dropped inside a
+  // transaction that is rolled back, then created again under those defaults.
+  const migration = readFileSync(
+    new URL("../../supabase/migrations/00000000000012_issue_feedback.sql", import.meta.url),
+    "utf8",
+  );
+
+  const TABLE_PRIVILEGES = [
+    "select",
+    "insert",
+    "update",
+    "delete",
+    "truncate",
+    "references",
+    "trigger",
+  ];
+
+  const tablePrivileges = async (db: Queryable, role: string, table: string) =>
+    (
+      await db<{ privilege: string }[]>`
+        select p.privilege
+        from unnest(${TABLE_PRIVILEGES}::text[]) as p(privilege)
+        where has_table_privilege(${role}, ${`public.${table}`}, p.privilege)
+        order by p.privilege
+      `
+    ).map((row) => row.privilege);
+
+  const canExecute = async (db: Queryable, role: string, signature: string) =>
+    (
+      await db`select has_function_privilege(${role}, ${`public.${signature}`}, 'execute') as ok`
+    )[0]!.ok;
+
+  it("leaves the new table and functions with only the grants the migration gives", async () => {
+    await expect(
+      sql.begin(async (tx) => {
+        await tx.unsafe(
+          "alter default privileges in schema public grant all on tables to anon, authenticated",
+        );
+        await tx.unsafe(
+          "alter default privileges in schema public grant all on functions to anon, authenticated",
+        );
+        await tx.unsafe(`
+          drop function issue_clear_feedback(uuid, uuid);
+          drop function issue_set_feedback(uuid, uuid, text, text, text);
+          drop function issue_set_rationale(uuid, uuid, text);
+          drop function issue_require_reviewer();
+          drop table issue_feedback;
+          alter table issue_item drop column rationale;
+        `);
+
+        // A control: an object created under the same defaults, without a
+        // revoke, is wide open, so the assertions below prove the migration's
+        // revoke and not an empty default.
+        await tx.unsafe("create table default_grants_control (id int)");
+        expect(await tablePrivileges(tx, "anon", "default_grants_control")).toEqual(
+          [...TABLE_PRIVILEGES].sort(),
+        );
+
+        await tx.unsafe(migration);
+
+        expect(await tablePrivileges(tx, "anon", "issue_feedback")).toEqual([]);
+        expect(await tablePrivileges(tx, "authenticated", "issue_feedback")).toEqual(["select"]);
+
+        const both = ["anon", "authenticated"];
+        const functions = [
+          ["issue_set_feedback(uuid, uuid, text, text, text)", ["authenticated"]],
+          ["issue_clear_feedback(uuid, uuid)", ["authenticated"]],
+          ["issue_set_rationale(uuid, uuid, text)", []],
+          ["issue_require_reviewer()", []],
+        ] as const;
+        for (const [signature, allowed] of functions) {
+          for (const role of both) {
+            expect(await canExecute(tx, role, signature), `${role} ${signature}`).toBe(
+              allowed.includes(role as never),
+            );
+          }
+        }
+        throw new Error("roll back");
+      }),
+    ).rejects.toThrow("roll back");
   });
 });

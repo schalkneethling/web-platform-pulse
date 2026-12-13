@@ -153,9 +153,13 @@ issue publish  status becomes published, every confirmed subscriber is mailed on
 issue retry    any send that failed is sent again, for every published issue
 ```
 
-The four commands are `vp run pulse issue open`, `issue preview`,
-`issue publish` and `issue retry`. `open` needs only the database; if a draft
-already exists it changes nothing. `preview` needs `PULSE_SMTP_URL`,
+The commands are `vp run pulse issue open`, `issue preview`, `issue publish`,
+`issue retry` and `issue discard`. `open` needs only the database; if a draft
+already exists it changes nothing. `discard` also needs only the database. It
+deletes the open draft and its items so a stale draft can be replaced by a
+fresh `open`, which then reuses the draft's number and computes its window from
+the last issue that remains. It deletes only a draft, never a published issue,
+and with no draft open it says so and exits 0. `preview` needs `PULSE_SMTP_URL`,
 `PULSE_PUBLIC_URL` and the operator's address (`PULSE_SUBSCRIBER_EMAIL` or
 `--email`), and writes nothing.
 
@@ -182,8 +186,8 @@ database connection, so `DATABASE_URL` must be a direct connection or Supabase's
 Session pooler, not the Transaction pooler.
 
 `.github/workflows/issue.yml` runs `open` every Sunday at 06:00 UTC, which sends
-no mail, and lets you run `open`, `preview`, `publish` or `retry` from the
-Actions tab. Publishing is never scheduled, because the issue is worth what the
+no mail, and lets you run `open`, `preview`, `publish`, `retry` or `discard` from
+the Actions tab. Publishing is never scheduled, because the issue is worth what the
 operator writes on each item.
 
 ### Curating at `/curate`
@@ -228,6 +232,26 @@ Locally there is no Supabase Auth server (only Postgres and PostgREST), so the
 sign-in button works only against a real Supabase project. The browser tests
 sign in by storing a session minted with the local secret.
 
+### Feedback on published issues
+
+Migration 12 stores the operator's review of each published issue, for the agent
+that curates the next one. `issue_feedback` holds at most one verdict per issue
+and event: `up` or `down` on an included item, or `missed` on an event the
+curator left out that was first observed in the issue's window. Only a `down`
+may carry a reason (`item`: it should not have been in the issue, `writeup`:
+the write-up was poor), and a comment is optional. `issue_item.rationale` records
+why the curator picked an item. It is written with the database connection
+(`setItemRationale`, a draft only) and no API role can call the function behind
+it.
+
+The operator reads the table through PostgREST and writes it only through
+`issue_set_feedback` and `issue_clear_feedback`, which refuse a draft issue and
+anyone but the operator. `anon` holds no privilege on the table, and
+`authenticated` holds `SELECT` behind the operator policy and nothing else.
+`vp run pulse issue feedback` prints the feedback of every published issue,
+newest first, one block per issue, with each item's rationale and note beside
+the vote. The agent reads it before it curates.
+
 ### One-time production setup
 
 1. In the Supabase dashboard, enable the Google provider under Authentication
@@ -236,7 +260,7 @@ sign in by storing a session minted with the local secret.
 2. Under Authentication, URL Configuration, add the reader's origin and its
    `/curate` page (`https://<reader origin>/curate`) to the allowed redirect
    URLs. Without this, Supabase sends the operator back to the Site URL.
-3. Apply migrations 9 and 10 in the SQL editor, in order, before merging the
+3. Apply migrations 9 to 12 in the SQL editor, in order, before merging the
    code that uses them, as with every migration.
 4. Run the pipeline once so the operator exists (`vp run pulse`, with
    `PULSE_SUBSCRIBER_EMAIL` set to the operator's address).

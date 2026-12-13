@@ -33,13 +33,22 @@ export default defineConfig({
       testMatch: "**/issue-curation-rest.spec.ts",
     },
     {
-      // After issue-rest: that spec opens a draft from the seeded events and
-      // deletes it, and this one publishes an issue, which moves the window
+      // After issue-rest, because both open a draft from the seeded events and
+      // the database allows one draft at a time. This spec publishes its issue
+      // directly and deletes it when it finishes.
+      name: "issue-feedback-rest",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: "**/issue-feedback-rest.spec.ts",
+      dependencies: ["issue-rest"],
+    },
+    {
+      // After both REST specs: they open a draft from the seeded events and
+      // delete it, and this one publishes an issue, which moves the window
       // the next draft would start from.
       name: "curate",
       use: { ...devices["Desktop Chrome"] },
       testMatch: "**/curate.spec.ts",
-      dependencies: ["issue-rest"],
+      dependencies: ["issue-rest", "issue-feedback-rest"],
     },
   ],
   webServer: {

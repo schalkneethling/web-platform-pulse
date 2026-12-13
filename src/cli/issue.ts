@@ -6,8 +6,11 @@ import { describeSendFailure } from "../delivery/scrub.ts";
 import type { Sql } from "../store/db.ts";
 import { MAX_FAILED_DELIVERIES } from "../store/store.ts";
 import {
+  discardDraft,
   getDraftIssue,
   getIssue,
+  listAllFeedback,
+  type FeedbackEntry,
   listPublishedIssues,
   openIssue,
   publishDraft,
@@ -49,6 +52,71 @@ export const runIssueOpen = async (sql: Sql, write: (line: string) => void = con
   write(created ? `items: ${draft.items.length} pre-filled` : `items: ${included} included`);
   if (isUnannotated(draft.items)) {
     write("warning: no included item has a note yet, so this issue would read as a changelog");
+  }
+};
+
+/**
+ * `issue discard`: delete the open draft and its items, so a stale draft can be
+ * replaced by a fresh `issue open`. A published issue is never touched. With no
+ * draft it says so and succeeds, because the state the operator asked for,
+ * "no draft open", already holds.
+ */
+export const runIssueDiscard = async (sql: Sql, write: (line: string) => void = console.log) => {
+  const result = await discardDraft(sql);
+  if (result.outcome === "no-draft") {
+    write("There is no draft issue to discard.");
+    return;
+  }
+  write(
+    `issue #${result.number} discarded with its ${result.items} ${result.items === 1 ? "item" : "items"}`,
+  );
+};
+
+const REASON_TEXT = {
+  item: "item should not have been in the issue",
+  writeup: "write-up was poor",
+} as const;
+
+/** One entry's lines: the verdict and event, then whatever the curator can learn from. */
+const feedbackLines = (entry: FeedbackEntry): string[] => {
+  const themes = entry.taxonomy.length > 0 ? `; ${entry.taxonomy.join(", ")}` : "";
+  const indent = " ".repeat(10);
+  return [
+    `  ${entry.verdict.padEnd(6)}  ${entry.eventTitle} [${entry.eventType}${themes}]`,
+    ...(entry.rationale ? [`${indent}rationale: ${entry.rationale}`] : []),
+    ...(entry.note ? [`${indent}note: ${entry.note}`] : []),
+    ...(entry.reasonKind ? [`${indent}reason: ${REASON_TEXT[entry.reasonKind]}`] : []),
+    ...(entry.comment ? [`${indent}comment: ${JSON.stringify(entry.comment)}`] : []),
+  ];
+};
+
+/**
+ * `issue feedback`: print the operator's feedback on every published issue,
+ * newest issue first, one block per issue. The agent runs it before curating
+ * the next issue. Comments are printed as JSON strings so a multi-line comment
+ * stays inside its block.
+ */
+export const runIssueFeedback = async (sql: Sql, write: (line: string) => void = console.log) => {
+  const entries = await listAllFeedback(sql);
+  if (entries.length === 0) {
+    write("No feedback has been given on any published issue.");
+    return;
+  }
+  // The rows arrive newest issue first, and a Map keeps its insertion order.
+  const issues = new Map<number, FeedbackEntry[]>();
+  for (const entry of entries) {
+    issues.set(entry.issueNumber, [...(issues.get(entry.issueNumber) ?? []), entry]);
+  }
+  let first = true;
+  for (const [number, group] of issues) {
+    if (!first) write("");
+    first = false;
+    const count = (verdict: FeedbackEntry["verdict"]) =>
+      group.filter((entry) => entry.verdict === verdict).length;
+    write(`issue #${number}: ${count("up")} up, ${count("down")} down, ${count("missed")} missed`);
+    for (const entry of group) {
+      for (const line of feedbackLines(entry)) write(line);
+    }
   }
 };
 

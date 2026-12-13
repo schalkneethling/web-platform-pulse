@@ -29,6 +29,13 @@
 //   vp run pulse issue retry     send every owed email for every published issue, oldest
 //       first, and publish nothing: the command for a failed send, safe while next
 //       week's draft is open. Same settings and exit codes as publish; sends nothing twice
+//   vp run pulse issue discard   delete the open draft and its items, so a stale draft can be
+//       replaced by a fresh `issue open`. Only a draft is ever deleted, never a published
+//       issue; with no draft it says so and exits 0. Needs only the database
+//   vp run pulse issue feedback   print the operator's feedback on every published issue,
+//       newest first, one block per issue: each vote (up, down or missed) with the event,
+//       the rationale and note of the item, the reason and the comment. The agent reads
+//       this before curating the next issue. Needs only the database; writes nothing
 //   vp run pulse operator link <auth-user-id>   record which Supabase Auth user is the
 //       operator, so that account can curate at /curate. The id is shown there to a
 //       signed-in account that is not yet linked. Needs only the database and the
@@ -46,6 +53,8 @@ import {
   resolvePreviewConfig,
   resolvePublishConfig,
   resolveRetryConfig,
+  runIssueDiscard,
+  runIssueFeedback,
   runIssueOpen,
   runIssuePreview,
   runIssuePublish,
@@ -68,6 +77,20 @@ if (command.kind === "unknown") {
   const sql = connect();
   try {
     await runIssueOpen(sql);
+  } finally {
+    await sql.end();
+  }
+} else if (command.kind === "issue-discard") {
+  const sql = connect();
+  try {
+    await runIssueDiscard(sql);
+  } finally {
+    await sql.end();
+  }
+} else if (command.kind === "issue-feedback") {
+  const sql = connect();
+  try {
+    await runIssueFeedback(sql);
   } finally {
     await sql.end();
   }
