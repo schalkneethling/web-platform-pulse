@@ -21,8 +21,8 @@
     "fast-xml-parser": "^5.12.1",
     "nodemailer": "^10",
     "postgres": "^4.2.0",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@babel/core": "^8.1.7",
@@ -31,8 +31,8 @@
     "@types/babel__core": "^7.20.5",
     "@types/node": "^24.19.5",
     "@types/nodemailer": "^8",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@varlock/1password-plugin": "^2.0.4",
     "@varlock/vite-integration": "^1.5.2",
     "@vitejs/plugin-react": "^6.3.0",

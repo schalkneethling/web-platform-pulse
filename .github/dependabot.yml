@@ -18,6 +18,15 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         versions: [">=25"]
+    # react and react-dom refuse to start unless their versions match exactly,
+    # so they and their types always move in one PR.
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
 
   - package-ecosystem: "github-actions"
     directory: "/"
