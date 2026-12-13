@@ -63,9 +63,16 @@ test.beforeAll(async () => {
     sql,
     Array.from({ length: EVENTS }, (_, index) => candidate(index + 1)),
   );
-  // The window ends a minute ahead so every event just ingested, stamped with
-  // the real clock, falls inside it.
-  issueId = (await openIssue(sql, new Date(Date.now() + 60_000))).issueId;
+  // curate's issue ended a minute after the clock read when it opened, and this
+  // window starts there. The seeded events are therefore dated inside this
+  // window explicitly, rather than by the clock at ingest, which can still
+  // fall before that start when curate finishes quickly.
+  const windowEnd = new Date(Date.now() + 3 * 60_000);
+  await sql`
+    update change_event set first_observed_at = ${new Date(windowEnd.getTime() - 30_000)}
+    where dedupe_key like 'e2e:reader:%'
+  `;
+  issueId = (await openIssue(sql, windowEnd)).issueId;
   // The pre-fill takes the highest-ranked events, which depend on what else
   // the database holds, so it is cleared and the seven items are chosen by
   // title. The rest of the window, the pre-fill included, is left out.
