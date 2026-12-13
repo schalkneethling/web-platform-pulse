@@ -12,6 +12,7 @@ describe("resolveCommand", () => {
     expect(resolveCommand(["issue", "preview"])).toEqual({ kind: "issue-preview" });
     expect(resolveCommand(["issue", "publish"])).toEqual({ kind: "issue-publish" });
     expect(resolveCommand(["issue", "retry"])).toEqual({ kind: "issue-retry" });
+    expect(resolveCommand(["issue", "discard"])).toEqual({ kind: "issue-discard" });
   });
 
   it("resolves operator link with a uuid, lower-casing it, and operator unlink", () => {
@@ -43,6 +44,7 @@ describe("resolveCommand", () => {
     [["issue", "preview", "extra"]],
     [["issue", "publish", "extra"]],
     [["issue", "retry", "extra"]],
+    [["issue", "discard", "extra"]],
     [["issue", "send"]],
     [["issue", "open", "extra"]],
     [["confirmations", "extra"]],
@@ -56,6 +58,7 @@ describe("resolveCommand", () => {
       expect(command.message).toContain("issue preview");
       expect(command.message).toContain("issue publish");
       expect(command.message).toContain("issue retry");
+      expect(command.message).toContain("issue discard");
       expect(command.message).toContain("operator link");
       expect(command.message).toContain("operator unlink");
       expect(command.message).toContain("confirmations");

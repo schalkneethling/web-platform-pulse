@@ -153,9 +153,13 @@ issue publish  status becomes published, every confirmed subscriber is mailed on
 issue retry    any send that failed is sent again, for every published issue
 ```
 
-The four commands are `vp run pulse issue open`, `issue preview`,
-`issue publish` and `issue retry`. `open` needs only the database; if a draft
-already exists it changes nothing. `preview` needs `PULSE_SMTP_URL`,
+The commands are `vp run pulse issue open`, `issue preview`, `issue publish`,
+`issue retry` and `issue discard`. `open` needs only the database; if a draft
+already exists it changes nothing. `discard` also needs only the database. It
+deletes the open draft and its items so a stale draft can be replaced by a
+fresh `open`, which then reuses the draft's number and computes its window from
+the last issue that remains. It deletes only a draft, never a published issue,
+and with no draft open it says so and exits 0. `preview` needs `PULSE_SMTP_URL`,
 `PULSE_PUBLIC_URL` and the operator's address (`PULSE_SUBSCRIBER_EMAIL` or
 `--email`), and writes nothing.
 
@@ -182,8 +186,8 @@ database connection, so `DATABASE_URL` must be a direct connection or Supabase's
 Session pooler, not the Transaction pooler.
 
 `.github/workflows/issue.yml` runs `open` every Sunday at 06:00 UTC, which sends
-no mail, and lets you run `open`, `preview`, `publish` or `retry` from the
-Actions tab. Publishing is never scheduled, because the issue is worth what the
+no mail, and lets you run `open`, `preview`, `publish`, `retry` or `discard` from
+the Actions tab. Publishing is never scheduled, because the issue is worth what the
 operator writes on each item.
 
 ### Curating at `/curate`

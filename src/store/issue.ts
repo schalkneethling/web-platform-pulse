@@ -90,6 +90,39 @@ export const openIssue = async (sql: Sql, now: Date = new Date()): Promise<OpenR
   });
 };
 
+export type DiscardResult =
+  | { outcome: "discarded"; number: number; items: number }
+  | { outcome: "no-draft" };
+
+/**
+ * `issue discard`: throw away the open draft so a stale one can be replaced.
+ *
+ * One statement, guarded by `status = 'draft'`, deletes the issue, and the
+ * `on delete cascade` on `issue_item` and `issue_delivery` (migration 9) removes
+ * its rows with it. The guard is in the `where` clause, not in the caller, so a
+ * published issue cannot be deleted by any path through this function, and
+ * `change_event` is untouched because `issue_item.event_id` points at it, not
+ * the other way round. The item count is read in the same statement, from the
+ * snapshot taken before the delete, so it reports what was actually removed.
+ *
+ * The next `openIssue` behaves as if the draft never existed: it takes
+ * `max(number) + 1` and starts its window where the last remaining issue ended.
+ */
+export const discardDraft = async (sql: Sql): Promise<DiscardResult> => {
+  const rows = await sql<{ number: number; items: number }[]>`
+    with discarded as (
+      delete from issue where status = 'draft' returning id, number
+    )
+    select discarded.number,
+           (select count(*)::int from issue_item where issue_item.issue_id = discarded.id) as items
+    from discarded
+  `;
+  const row = rows[0];
+  return row
+    ? { outcome: "discarded", number: row.number, items: row.items }
+    : { outcome: "no-draft" };
+};
+
 interface IssueRow {
   id: string;
   number: number;

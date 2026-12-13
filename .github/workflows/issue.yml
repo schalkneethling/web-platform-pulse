@@ -1,7 +1,7 @@
 name: Issue
 
-# The weekly issue's four commands (`issue open`, `issue preview`, `issue
-# publish` and `issue retry`; see src/cli/issue.ts). Which trigger runs what:
+# The weekly issue's commands (`issue open`, `issue preview`, `issue publish`,
+# `issue retry` and `issue discard`; see src/cli/issue.ts). Which trigger runs what:
 #
 #   Schedule (Sunday 06:00 UTC): runs `issue open` only, which cuts the draft
 #   for the week that just ended, or leaves the open draft untouched. It sends
@@ -20,6 +20,9 @@ name: Issue
 #     retry    send every email a published issue still owes, oldest issue first,
 #              and publish nothing. Use it for a failed send; it is safe while
 #              next week's draft is open.
+#     discard  delete the open draft and its items, so a stale draft can be
+#              replaced by `open`. It only deletes a draft, never a published
+#              issue, and does nothing when no draft is open.
 on:
   schedule:
     - cron: "0 6 * * 0" # 06:00 UTC on Sundays
@@ -35,6 +38,7 @@ on:
           - preview
           - publish
           - retry
+          - discard
 
 permissions:
   contents: read
@@ -76,7 +80,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       # The command arrives through the environment and is checked against the
-      # four valid values before use, so it is never interpolated into the
+      # valid values before use, so it is never interpolated into the
       # script. A scheduled run has no input and falls back to `open`.
       - name: Run the issue command
         env:
@@ -89,9 +93,9 @@ jobs:
           PULSE_SUBSCRIBER_EMAIL: ${{ secrets.PULSE_SUBSCRIBER_EMAIL }}
         run: |
           case "$ISSUE_COMMAND" in
-            open | preview | publish | retry) ;;
+            open | preview | publish | retry | discard) ;;
             *)
-              echo "unknown issue command: $ISSUE_COMMAND (expected open, preview, publish or retry)" >&2
+              echo "unknown issue command: $ISSUE_COMMAND (expected open, preview, publish, retry or discard)" >&2
               exit 2
               ;;
           esac

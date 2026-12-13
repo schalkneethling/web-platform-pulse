@@ -6,6 +6,7 @@ import { describeSendFailure } from "../delivery/scrub.ts";
 import type { Sql } from "../store/db.ts";
 import { MAX_FAILED_DELIVERIES } from "../store/store.ts";
 import {
+  discardDraft,
   getDraftIssue,
   getIssue,
   listPublishedIssues,
@@ -50,6 +51,23 @@ export const runIssueOpen = async (sql: Sql, write: (line: string) => void = con
   if (isUnannotated(draft.items)) {
     write("warning: no included item has a note yet, so this issue would read as a changelog");
   }
+};
+
+/**
+ * `issue discard`: delete the open draft and its items, so a stale draft can be
+ * replaced by a fresh `issue open`. A published issue is never touched. With no
+ * draft it says so and succeeds, because the state the operator asked for,
+ * "no draft open", already holds.
+ */
+export const runIssueDiscard = async (sql: Sql, write: (line: string) => void = console.log) => {
+  const result = await discardDraft(sql);
+  if (result.outcome === "no-draft") {
+    write("There is no draft issue to discard.");
+    return;
+  }
+  write(
+    `issue #${result.number} discarded with its ${result.items} ${result.items === 1 ? "item" : "items"}`,
+  );
 };
 
 export type PreviewConfig = MailConfig & {
