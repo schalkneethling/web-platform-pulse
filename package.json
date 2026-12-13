@@ -39,7 +39,7 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "knip": "^6.46.1",
     "typescript": "~7.0.2",
-    "varlock": "^1.21.0",
+    "varlock": "^1.26.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.2.2",
     "vite-plus": "0.2.7"
   },
