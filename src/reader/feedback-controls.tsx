@@ -47,8 +47,10 @@ const sameFeedback = (a: Shown, b: Shown): boolean =>
  *
  * Changing the vote starts from an empty reason and comment, so "Not useful" is
  * saved with none and "Useful" drops what a "Not useful" held. A write that
- * changes the vote and fails puts the vote back to what is saved; a write that
- * only carries a reason or a comment and fails keeps what was typed.
+ * changes the vote and fails puts the vote back to what is saved, unless the
+ * operator has asked for something else since, in which case the queued write
+ * for that request decides; a write that only carries a reason or a comment and
+ * fails keeps what was typed.
  */
 const useFeedback = (
   issueId: string,
@@ -104,6 +106,11 @@ const useFeedback = (
           return result;
         }
         if (goal.verdict === saved.current.verdict) return result;
+        // The operator has pressed again since this write started, so what is
+        // wanted is no longer this goal. Reverting would overwrite that press
+        // before its queued write could read it; that write runs next and
+        // reports its own outcome.
+        if (!sameFeedback(normalised(wanted.current), goal)) return result;
         // The vote is not what the database holds, and a button must not claim
         // a state it does not. Put it back, with the reason and comment it had.
         show(saved.current);

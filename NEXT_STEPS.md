@@ -92,8 +92,8 @@ pipeline re-run cannot disturb a draft. Four commands run the week:
 `vp run pulse issue open` cuts the draft for the elapsed week (or reports the
 open one) and pre-fills it with the top twelve events; `issue preview` mails
 the draft, marked as a preview, to the operator; `issue publish` flips the
-status and mails every confirmed subscriber once (it refuses a draft with no
-title); `issue retry` resends the emails that failed, for any published issue,
+status and mails the issue once (it refuses a draft with no title; since
+2026-12-13 only the operator receives it, see below); `issue retry` resends the emails that failed, for any published issue,
 and publishes nothing. `.github/workflows/issue.yml` runs `open` every Sunday
 at 06:00 UTC and offers all four by hand. Curation happens at `/curate` in the reader: the
 operator signs in with Google (Supabase Auth), and the database decides who
@@ -146,10 +146,13 @@ title, the intro, up to five highlights and a link to the issue page.
 
 What this leaves out:
 
-- **The issue page is operator-only.** Any other subscriber who receives the
-  email gets a link they cannot open. That is acceptable only while the
-  operator is the sole recipient. Before there is a second recipient, the issue
-  needs a page or an email body that subscribers can read.
+- **The issue page is operator-only, so the issue is mailed to the operator
+  only.** `ISSUE_AUDIENCE` in `src/core/issue.ts` is `"operator"`, and
+  `publish`, `retry` and the report of subscribers who used all their attempts
+  all follow it. `publish` prints how many confirmed subscribers were left out.
+  Before subscribers receive the issue again, it needs a page or an email body
+  they can read, and `ISSUE_AUDIENCE` changes to `"subscribers"` in the same
+  commit.
 - **The page is plain.** It shows the issue as semantic HTML with its feedback
   controls. The "rich" presentation of an issue is a later step.
 - **The rubric file does not exist yet.** The selection rules the agent follows

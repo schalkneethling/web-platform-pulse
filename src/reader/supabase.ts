@@ -19,8 +19,9 @@
 //   getReaderClient()   public pages. Never persists, refreshes or reads a
 //                       session, and ignores OAuth parameters in the URL, so
 //                       every request carries the anon key.
-//   getCuratorClient()  /curate only. Persists the session, refreshes it, and
-//                       completes the Google redirect.
+//   getCuratorClient()  the operator's pages: /curate and /issues/<number>.
+//                       Persists the session, refreshes it, and completes the
+//                       Google redirect.
 //
 // Two clients on one storage key would register two auth clients against it,
 // which supabase-js warns about and which can interleave their writes. These
@@ -71,7 +72,7 @@ export const getReaderClient = (): SupabaseClient => {
   return publicClient;
 };
 
-/** The signed-in client /curate uses. One per page. */
+/** The signed-in client /curate and /issues/<number> use. One per page. */
 export const getCuratorClient = (): SupabaseClient => {
   if (curatorClient) return curatorClient;
   const config = requireConfig();

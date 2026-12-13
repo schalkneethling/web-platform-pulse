@@ -230,6 +230,12 @@ describe("renderIssueEmail", () => {
     expect(preview.subject).toBe("[Preview] Platform Pulse #4: Anchor positioning lands");
     expect(preview.html).toContain("issue-preview-banner");
     expect(preview.text).toContain("[Preview]");
+    // The banner says what is true: the draft has items without a note, and the
+    // email does not show notes, so it must not tell the reader to add them here.
+    expect(preview.html).toContain("No included item has a note yet");
+    expect(preview.html).toContain("The email does not show notes");
+    expect(preview.html).not.toContain("Add a sentence");
+    expect(preview.text).not.toContain("Add a sentence");
 
     const published = render(bare);
     expect(published.html).not.toContain("issue-preview-banner");

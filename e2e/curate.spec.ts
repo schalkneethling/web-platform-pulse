@@ -649,7 +649,9 @@ test.describe("with a draft open", () => {
       expect(body).not.toContain("https://pulse.example.com/issues/");
     }
 
-    // Publish to a subscriber who confirmed before the issue went out.
+    // Publish with a subscriber who confirmed before the issue went out. The
+    // issue page is operator-only, so the issue goes to the operator and the
+    // subscriber, who could not open its link, is left out.
     const reader = `reader-${Date.now()}@example.com`;
     await requestSubscription(sql, reader);
     const [subscriber] = await sql<{ confirm_token: string }[]>`
@@ -665,6 +667,10 @@ test.describe("with a draft open", () => {
     };
     expect(await runIssuePublish(sql, publishDeps, (line) => lines.push(line))).toBe(true);
     expect(lines).toContain("issue #1 published");
+    // Other specs leave confirmed subscribers behind, so the count is at least ours.
+    expect(lines.join("\n")).toMatch(
+      /\d+ confirmed subscribers? (was|were) left out because the issue page is open to the operator only/,
+    );
 
     const [issue] = await sql<{ status: string; published_at: Date | null }[]>`
       select status, published_at from issue where number = 1
@@ -672,7 +678,10 @@ test.describe("with a draft open", () => {
     expect(issue!.status).toBe("published");
     expect(issue!.published_at).toBeInstanceOf(Date);
 
-    const published = await messagesTo(reader);
+    expect(await messagesTo(reader)).toHaveLength(0);
+    const published = (await messagesTo(OPERATOR)).filter(
+      (message) => !message.Subject.startsWith("[Preview]"),
+    );
     expect(published).toHaveLength(1);
     expect(published[0]!.Subject).toBe("Platform Pulse #1: Anchors, and what else shipped");
     const email = await bodyOf(published[0]!);
@@ -692,7 +701,7 @@ test.describe("with a draft open", () => {
     const secondLines: string[] = [];
     expect(await runIssueRetry(sql, publishDeps, (line) => secondLines.push(line))).toBe(true);
     expect(secondLines.join("\n")).toContain("nothing is waiting to be sent");
-    expect(await messagesTo(reader)).toHaveLength(1);
+    expect(await messagesTo(reader)).toHaveLength(0);
     expect((await inbox()).length).toBe(sentBefore);
 
     // The page no longer has a draft to edit.

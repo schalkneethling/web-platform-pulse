@@ -169,6 +169,12 @@ const IssueReview = ({ review }: ReviewProps) => {
               <li className="review-item" key={item.eventId}>
                 <EventHeading event={item} />
                 {item.note !== "" && <p className="review-item__note">{item.note}</p>}
+                {item.rationale.trim() !== "" && (
+                  <p className="review-item__rationale">
+                    <span className="review-item__rationale-label">Why this was picked:</span>{" "}
+                    {item.rationale}
+                  </p>
+                )}
                 <ItemFeedback
                   issueId={review.id}
                   eventId={item.eventId}

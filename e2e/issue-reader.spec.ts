@@ -10,6 +10,7 @@ import {
   openIssue,
   publishDraft,
   setHeading,
+  setItemRationale,
 } from "../src/store/issue.ts";
 import { ingestCandidates } from "../src/store/store.ts";
 
@@ -50,6 +51,7 @@ const candidate = (index: number): CandidateEvent => ({
 
 const ISSUE_TITLE = "A reader week";
 const NOTE = "This is why the lead matters.";
+const RATIONALE = "The curator picked it because it changes how anchors are positioned.";
 const SECTION_PLAN = ["lead", "shipped", "shipped", "watch", "watch", "voices", "voices"] as const;
 
 let issueId = "";
@@ -94,6 +96,8 @@ test.beforeAll(async () => {
   for (const [index, item] of items.entries()) {
     await annotateItem(sql, issueId, item.id, index === 0 ? NOTE : null, SECTION_PLAN[index]!);
   }
+  // Only the lead has a rationale; the curator writes it through this connection.
+  await setItemRationale(sql, issueId, items[0]!.id, RATIONALE);
   included = items;
   const [issue] = await sql<{ number: number; events: number }[]>`
     select number, (
@@ -281,6 +285,10 @@ test.describe("once the issue is published", () => {
     await expect(lead.getByText("reader.example.com")).toBeVisible();
     // Only the first item has a note.
     await expect(page.getByText(NOTE)).toHaveCount(1);
+    // The rationale sits under the note with a label, and only where one was recorded.
+    await expect(lead.getByText("Why this was picked:")).toBeVisible();
+    await expect(lead.getByText(RATIONALE)).toBeVisible();
+    await expect(page.getByText("Why this was picked:")).toHaveCount(1);
     expect(authRequests).toEqual([]);
     await context.close();
   });
@@ -510,6 +518,51 @@ test.describe("once the issue is published", () => {
     await context.close();
   });
 
+  test("a failed vote does not swallow a press made while it was in flight", async ({
+    browser,
+  }) => {
+    const { context, page } = await openPage(browser);
+    const item = itemOf(page, included[3]!.title);
+
+    // The first write is held, then fails; every later one goes through.
+    let calls = 0;
+    let firstArrived!: () => void;
+    const arrived = new Promise<void>((resolve) => (firstArrived = resolve));
+    let releaseFirst!: () => void;
+    const released = new Promise<void>((resolve) => (releaseFirst = resolve));
+    await page.route("**/rest/v1/rpc/issue_set_feedback", async (route) => {
+      calls += 1;
+      if (calls > 1) return route.continue();
+      firstArrived();
+      await released;
+      return route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: '{"code":"XX000","message":"feedback is down"}',
+      });
+    });
+
+    await useful(item).click();
+    await arrived;
+    await notUseful(item).click();
+    releaseFirst();
+
+    // The second press is what the operator wanted last, so it is sent and kept.
+    await expect(statusOf(item)).toHaveText("Saved.");
+    await expect(notUseful(item)).toHaveAttribute("aria-pressed", "true");
+    await expect(useful(item)).toHaveAttribute("aria-pressed", "false");
+    expect(await storedFeedback(included[3]!.id)).toEqual({
+      verdict: "down",
+      reason_kind: null,
+      comment: null,
+    });
+    expect(calls).toBe(2);
+
+    await notUseful(item).click();
+    await expect.poll(() => storedFeedback(included[3]!.id)).toBeNull();
+    await context.close();
+  });
+
   test("the browser is warned before leaving with unsaved text, and not otherwise", async ({
     browser,
   }) => {
@@ -610,7 +663,7 @@ test.describe("once the issue is published", () => {
 
     for (const value of [
       "//evil.example",
-      "/curate",
+      "/unsubscribe",
       "https://evil.example/issues/1",
       "/issues/1/x",
     ]) {

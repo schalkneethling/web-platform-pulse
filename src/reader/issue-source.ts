@@ -73,7 +73,7 @@ const ISSUE_SELECT = `
 `;
 
 /** Supabase's default `max_rows` is 1000, so a window is read a page at a time. */
-const PAGE_SIZE = 1000;
+export const PAGE_SIZE = 1000;
 
 /**
  * Shapes the draft and its window's events for the view.

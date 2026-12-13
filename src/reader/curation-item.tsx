@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SECTION_LABELS, SECTION_ORDER, sectionFor, type Section } from "../core/issue.ts";
-import { sourceName } from "../core/provenance.ts";
+import { safeHttpUrl, sourceName } from "../core/provenance.ts";
 import { excludeEvent, includeEvent, saveNote, type CurationEvent } from "./issue-source.ts";
 import { SaveStatusLine } from "./save-status.tsx";
 import { getCuratorClient } from "./supabase.ts";
@@ -145,7 +145,7 @@ export const CurationItem = ({ issueId, entry, onSaved, onPending }: CurationIte
 
   const first = event.provenance[0];
   const host = first ? sourceName(first.url) : null;
-  const href = first && /^https?:\/\//i.test(first.url) ? first.url : null;
+  const href = first ? safeHttpUrl(first.url) : null;
 
   return (
     <li className="curation-item">
