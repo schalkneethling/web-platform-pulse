@@ -1,7 +1,7 @@
 import { isUnannotated } from "../core/issue.ts";
 import type { SendEmail } from "../delivery/email.ts";
 import { renderIssueEmail } from "../delivery/issue-email.ts";
-import { unsubscribeUrl } from "../delivery/links.ts";
+import { curateUrl, issueUrl, unsubscribeUrl } from "../delivery/links.ts";
 import { describeSendFailure } from "../delivery/scrub.ts";
 import type { Sql } from "../store/db.ts";
 import { MAX_FAILED_DELIVERIES } from "../store/store.ts";
@@ -183,7 +183,12 @@ export const runIssuePreview = async (
   // read-through unsubscribe the operator from the very issue being checked.
   const unsubscribeLink = unsubscribeUrl(deps.publicUrl, NIL_UUID);
   await deps.send({
-    ...renderIssueEmail(draft, draft.items, { unsubscribeLink, preview: true }),
+    // A draft has no issue page, so the preview's link opens the curation page.
+    ...renderIssueEmail(draft, draft.items, {
+      unsubscribeLink,
+      readLink: curateUrl(deps.publicUrl),
+      preview: true,
+    }),
     from: deps.from,
     to: deps.to,
   });
@@ -243,7 +248,11 @@ const sendOwedIssues = async (
         const link = unsubscribeUrl(deps.publicUrl, recipient.unsubscribeToken);
         try {
           await deps.send({
-            ...renderIssueEmail(issue, issue.items, { unsubscribeLink: link, preview: false }),
+            ...renderIssueEmail(issue, issue.items, {
+              unsubscribeLink: link,
+              readLink: issueUrl(deps.publicUrl, issue.number),
+              preview: false,
+            }),
             from: deps.from,
             to: recipient.email,
             headers: { "List-Unsubscribe": `<${link}>` },
