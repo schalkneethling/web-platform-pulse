@@ -83,6 +83,8 @@ describe("issue preview", () => {
       expect(HTML).toContain("issue-preview-banner");
       expect(HTML).toContain("lh reached Baseline");
       expect(Text).toContain("https://example.com/lh");
+      // The preview's link opens the curation page, not an issue page the draft does not have.
+      expect(Text).toContain("Open the draft to review it: https://pulse.example.com/curate");
       expect(HTML).toContain("/unsubscribe?token=00000000-0000-0000-0000-000000000000");
       expect(await snapshot()).toEqual(before);
 
@@ -96,8 +98,9 @@ describe("issue preview", () => {
       expect(total).toBe(1);
       ({ HTML, Text } = await bodies(messages[0]!.ID));
       expect(HTML).not.toContain("issue-preview-banner");
-      expect(HTML).toContain("Worth reading.");
-      expect(Text).toContain("Worth reading.");
+      // The note is not in the short email; the banner is what its presence changes.
+      expect(HTML).not.toContain("Worth reading.");
+      expect(Text).not.toContain("Worth reading.");
       expect(await snapshot()).toEqual(annotated);
 
       const [issue] = await sql`select status, published_at from issue`;

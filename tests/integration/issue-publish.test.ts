@@ -191,7 +191,11 @@ describe("issue publish", () => {
       expect(issue!.status).toBe("published");
       expect(issue!.published_at).toBeInstanceOf(Date);
       expect(await recipients()).toEqual(["alice@example.com", "bob@example.com"]);
-      expect((await bodyOf("alice@example.com")).text).toContain("lh reached Baseline");
+      const text = (await bodyOf("alice@example.com")).text;
+      expect(text).toContain("lh reached Baseline");
+      // The email is a notification: it links to the issue page, not the issue.
+      expect(text).toContain(`Read the full issue: ${PUBLIC_URL}/issues/1`);
+      expect(text).not.toContain("Worth reading.");
       expect((await inbox())[0]!.Subject).toBe(`Platform Pulse #1: ${TITLE}`);
     },
   );

@@ -4,6 +4,7 @@ import type { ChangeEvent } from "../core/types.ts";
 import { renderIssueEmail } from "./issue-email.ts";
 
 const LINK = "https://pulse.example.com/unsubscribe?token=abc";
+const READ = "https://pulse.example.com/issues/4";
 
 const event = (title: string, url = "https://example.com/a", sourceId = "web-features") =>
   ({
@@ -30,44 +31,107 @@ const item = (
 const issue = { number: 4, title: "Anchor positioning lands", intro: "A busy week." };
 const render = (
   items: IssueItemView[],
-  options: { preview?: boolean; issue?: typeof issue } = {},
+  options: { preview?: boolean; issue?: typeof issue; readLink?: string } = {},
 ) =>
   renderIssueEmail(options.issue ?? issue, items, {
     unsubscribeLink: LINK,
+    readLink: options.readLink ?? READ,
     preview: options.preview ?? false,
   });
 
+/** The titles in the Highlights list, in the order the HTML lists them. */
+const highlightTitles = (html: string): string[] =>
+  [...html.matchAll(/<li class="issue-highlight">(?:<a [^>]*>)?([^<]*)/g)].map(
+    (match) => match[1]!,
+  );
+
 describe("renderIssueEmail", () => {
-  it("orders sections by SECTION_ORDER with their labels and omits empty ones", () => {
+  it("is a short notification: title, intro, highlights and a link, not the issue", () => {
     const { html, text } = render([
-      item("Voice item", "voices"),
+      item("Lead item", "lead", { note: "A note that stays on the issue page." }),
       item("Shipped item", "shipped"),
-      item("Lead item", "lead"),
     ]);
-    const order = (body: string, ...needles: string[]) => needles.map((n) => body.indexOf(n));
-    const htmlAt = order(html, "Lead item", "Shipped item", "Voice item");
-    expect(htmlAt).toEqual([...htmlAt].sort((a, b) => a - b));
-    expect(htmlAt.every((i) => i >= 0)).toBe(true);
-    expect(html).toContain("<h2>Lead</h2>");
-    expect(html).toContain("<h2>Shipped</h2>");
-    expect(html).toContain("<h2>Voices</h2>");
-    expect(html).not.toContain("Worth watching");
-    expect(text).not.toContain("Worth watching");
-    expect(text).toContain("# Voices");
+    expect(html).toContain("<h1>Platform Pulse #4: Anchor positioning lands</h1>");
+    expect(html).toContain("<p>A busy week.</p>");
+    expect(html).toContain("<h2>Highlights</h2>");
+    expect(html).not.toContain("A note that stays on the issue page.");
+    expect(text).not.toContain("A note that stays on the issue page.");
+    // The issue's own section headings are not repeated in the email.
+    expect(html).not.toContain("<h2>Lead</h2>");
+    expect(text).not.toContain("# Lead");
   });
 
-  it("puts the note before the title and does not shrink it below the title", () => {
+  it("links the full issue prominently in both bodies, under the reader's base URL", () => {
+    const { html, text } = render([item("A", "shipped")]);
+    expect(html).toContain(`<a href="${READ}"`);
+    expect(html).toContain(">Read the full issue</a>");
+    // Prominent: a block-level call to action with its own styling, in an
+    // inline style because mail clients drop most `<style>` blocks.
+    expect(html).toMatch(
+      /<a href="[^"]*"[^>]*style="[^"]*display:inline-block[^"]*"[^>]*>Read the full issue/,
+    );
+    expect(text).toContain(`Read the full issue: ${READ}`);
+  });
+
+  it("lists at most five highlights, the lead section first, then the rest by section and position", () => {
+    const items = [
+      item("Voice 1", "voices", { position: 1 }),
+      item("Watch 2", "watch", { position: 2 }),
+      item("Shipped 3", "shipped", { position: 3 }),
+      item("Lead 5", "lead", { position: 5 }),
+      item("Shipped 4", "shipped", { position: 4 }),
+      item("Lead 0", "lead", { position: 0 }),
+      item("Watch 6", "watch", { position: 6 }),
+    ];
+    const { html, text } = render(items);
+    expect(highlightTitles(html)).toEqual([
+      "Lead 0",
+      "Lead 5",
+      "Shipped 3",
+      "Shipped 4",
+      "Watch 2",
+    ]);
+    expect(text).toContain("- Lead 0\n");
+    expect(text).not.toContain("Watch 6");
+    expect(text).not.toContain("Voice 1");
+    expect(html).not.toContain("Watch 6");
+  });
+
+  it("says how many more items the full issue has, only when there are more", () => {
+    const six = Array.from({ length: 6 }, (_, index) =>
+      item(`Item ${index}`, "shipped", { position: index }),
+    );
+    const seven = [...six, item("Item 6", "shipped", { position: 6 })];
+    expect(render(six).html).toContain("The full issue has 1 more item.");
+    expect(render(six).text).toContain("The full issue has 1 more item.");
+    expect(render(seven).html).toContain("The full issue has 2 more items.");
+    expect(render(seven).text).toContain("The full issue has 2 more items.");
+
+    const five = six.slice(0, 5);
+    expect(render(five).html).not.toContain("more item");
+    expect(render(five).text).not.toContain("more item");
+    expect(render([item("Only", "lead")]).text).not.toContain("more item");
+  });
+
+  it("omits the Highlights heading when there is nothing to list", () => {
+    const { html, text } = render([], { preview: false });
+    expect(html).not.toContain("Highlights");
+    expect(text).not.toContain("Highlights");
+    expect(html).toContain(">Read the full issue</a>");
+  });
+
+  it("counts only included items, in the list and in the more-items sentence", () => {
     const { html, text } = render([
-      item("Grid thing", "shipped", { note: "This changes layouts." }),
+      item("Kept", "shipped"),
+      item("Dropped", "watch", { included: false }),
     ]);
-    expect(html.indexOf("This changes layouts.")).toBeLessThan(html.indexOf("Grid thing"));
-    expect(html).toContain('<p class="issue-note"');
-    expect(html).not.toMatch(/class="issue-note"[^>]*font-size:\s*0?\.[0-9]+(em|rem)/);
-    expect(html).not.toMatch(/class="issue-note"[^>]*color:\s*#?(666|777|888|999)/);
-    expect(text.indexOf("This changes layouts.")).toBeLessThan(text.indexOf("Grid thing"));
+    expect(highlightTitles(html)).toEqual(["Kept"]);
+    expect(html).not.toContain("Dropped");
+    expect(text).not.toContain("Dropped");
+    expect(html).not.toContain("more item");
   });
 
-  it("links the title to the first provenance URL and names the source", () => {
+  it("links a highlight to its first provenance URL and puts no other source in the email", () => {
     const { html, text } = render([
       item("Grid thing", "shipped", {
         event: {
@@ -91,31 +155,24 @@ describe("renderIssueEmail", () => {
     ]);
     expect(html).toContain('<a href="https://example.com/first">Grid thing</a>');
     expect(html).not.toContain("https://example.com/second");
-    // The source is the host a reader sees in the digest, not the adapter's machine id.
-    expect(html).toContain("— example.com</span>");
-    expect(html).not.toContain("web-features");
-    expect(text).toContain("https://example.com/first");
-    expect(text).toContain("Source: example.com");
+    expect(text).toContain("  https://example.com/first");
     expect(text).not.toContain("web-features");
   });
 
-  it("styles the lead section larger through a class and inline style", () => {
-    const { html } = render([item("Lead item", "lead"), item("Other", "shipped")]);
-    expect(html).toContain('class="issue-section issue-section-lead"');
-    expect(html).toMatch(/class="issue-event"[^>]*font-size:\s*1\.[0-9]+em/);
-    expect(html).toContain('class="issue-section issue-section-shipped"');
-  });
-
-  it("escapes the title, intro and notes", () => {
-    const { html, subject } = render(
-      [item("<b>bold</b>", "shipped", { note: '<script>alert("x")</script>' })],
-      { issue: { number: 1, title: "<img src=x onerror=1>", intro: "<script>1</script>" } },
-    );
+  it("escapes the title, intro and highlight titles", () => {
+    const { html, subject } = render([item("<b>bold</b>", "shipped")], {
+      issue: { number: 1, title: "<img src=x onerror=1>", intro: "<script>1</script>" },
+    });
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<b>bold</b>");
-    expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+    expect(html).toContain("&lt;b&gt;bold&lt;/b&gt;");
     expect(subject).toContain("<img src=x onerror=1>");
+  });
+
+  it("escapes the link it is given", () => {
+    const { html } = render([], { readLink: 'https://x.example/issues/1?a=1&b="2"' });
+    expect(html).toContain('href="https://x.example/issues/1?a=1&amp;b=&quot;2&quot;"');
   });
 
   it.each(["javascript:alert(1)", "data:text/html,hi", "ftp://example.com/x", "not a url"])(
@@ -131,15 +188,33 @@ describe("renderIssueEmail", () => {
     },
   );
 
-  it("renders blank-line separated paragraphs for the intro and notes", () => {
-    const { html, text } = render([item("X", "shipped", { note: "First note.\n\nSecond note." })], {
+  it("renders blank-line separated paragraphs for the intro", () => {
+    const { html, text } = render([], {
       issue: { number: 1, title: "", intro: "Intro one.\n\n\nIntro two.\nsame paragraph." },
     });
     expect(html).toContain("<p>Intro one.</p>");
     expect(html).toContain("<p>Intro two.<br />same paragraph.</p>");
-    expect(html).toContain("First note.</p>");
-    expect(html).toContain("Second note.</p>");
-    expect(text).toContain("First note.\n\nSecond note.");
+    expect(text).toContain("Intro one.\n\nIntro two.\nsame paragraph.");
+  });
+
+  it("leaves the intro out when there is none", () => {
+    const { html, text } = render([item("A", "shipped")], {
+      issue: { number: 4, title: "T", intro: "  \n " },
+    });
+    expect(html).not.toMatch(/<p><\/p>/);
+    expect(text).toBe(
+      [
+        "Platform Pulse #4: T",
+        "",
+        "Highlights",
+        "- A",
+        "  https://example.com/a",
+        "",
+        `Read the full issue: ${READ}`,
+        "",
+        `Unsubscribe from Platform Pulse: ${LINK}`,
+      ].join("\n"),
+    );
   });
 
   it("builds the subject with and without a title", () => {
@@ -169,55 +244,42 @@ describe("renderIssueEmail", () => {
 
   it("prefixes the subject in every preview and never in the sent issue", () => {
     const heading = "Platform Pulse #4: Anchor positioning lands";
-    const cases: [string, IssueItemView[]][] = [
-      ["no items", []],
-      ["an un-annotated item", [item("A", "shipped")]],
-      ["an annotated item", [item("A", "shipped", { note: "Why it matters." })]],
+    const cases: IssueItemView[][] = [
+      [],
+      [item("A", "shipped")],
+      [item("A", "shipped", { note: "Why it matters." })],
     ];
-    for (const [, items] of cases) {
+    for (const items of cases) {
       expect(render(items, { preview: true }).subject).toBe(`[Preview] ${heading}`);
       expect(render(items).subject).toBe(heading);
     }
   });
 
   it("marks the plain-text body of every preview and never of the sent issue", () => {
-    const cases: [string, IssueItemView[]][] = [
-      ["no items", []],
-      ["an un-annotated item", [item("A", "shipped")]],
-      ["an annotated item", [item("A", "shipped", { note: "Why it matters." })]],
+    const cases: IssueItemView[][] = [
+      [],
+      [item("A", "shipped")],
+      [item("A", "shipped", { note: "Why it matters." })],
     ];
-    for (const [, items] of cases) {
+    for (const items of cases) {
       expect(render(items, { preview: true }).text.startsWith("[Preview]")).toBe(true);
       expect(render(items).text).not.toContain("[Preview]");
     }
+  });
+
+  it("gives a preview the same short shape, with the link it was handed", () => {
+    const curate = "https://pulse.example.com/curate";
+    const { html, text } = render([item("A", "shipped")], { preview: true, readLink: curate });
+    expect(html).toContain("<h2>Highlights</h2>");
+    expect(html).toContain(`<a href="${curate}"`);
+    expect(html).not.toContain(READ);
+    expect(text).toContain(curate);
+    expect(text).not.toContain(READ);
   });
 
   it("carries the unsubscribe link in both bodies", () => {
     const { html, text } = render([item("A", "shipped")]);
     expect(html).toContain(`<a href="${LINK}">Unsubscribe</a>`);
     expect(text).toContain(LINK);
-  });
-
-  it("renders an issue with an intro and no items", () => {
-    const { html, text } = render([], { preview: true });
-    expect(html).toContain("A busy week.");
-    expect(html).not.toContain("<h2>");
-    expect(html).not.toContain("issue-preview-banner");
-    expect(text).toContain("A busy week.");
-  });
-
-  it("never renders excluded items, nor counts them for the banner", () => {
-    const { html, text } = render(
-      [
-        item("Kept", "shipped"),
-        item("Dropped", "watch", { included: false, note: "A great sentence." }),
-      ],
-      { preview: true },
-    );
-    expect(html).not.toContain("Dropped");
-    expect(html).not.toContain("A great sentence.");
-    expect(text).not.toContain("Dropped");
-    expect(html).not.toContain("Worth watching");
-    expect(html).toContain("issue-preview-banner");
   });
 });

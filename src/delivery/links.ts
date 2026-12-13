@@ -14,3 +14,10 @@ export const confirmUrl = (publicUrl: string, token: string): string =>
 
 export const unsubscribeUrl = (publicUrl: string, token: string): string =>
   tokenUrl("/unsubscribe", publicUrl, token);
+
+/** The operator's page for one published issue (src/reader/issue-page.tsx). */
+export const issueUrl = (publicUrl: string, number: number): string =>
+  new URL(`/issues/${number}`, publicUrl).toString();
+
+/** Where a draft is edited. A draft has no issue page, so its preview points here. */
+export const curateUrl = (publicUrl: string): string => new URL("/curate", publicUrl).toString();

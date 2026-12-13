@@ -1,5 +1,5 @@
-import { safeHttpUrl, sourceName } from "../core/provenance.ts";
-import { groupBySection, isUnannotated, SECTION_LABELS, type Section } from "../core/issue.ts";
+import { safeHttpUrl } from "../core/provenance.ts";
+import { groupBySection, isUnannotated } from "../core/issue.ts";
 import type { IssueItemView, IssueView } from "../store/issue.ts";
 import {
   escapeHtml,
@@ -11,6 +11,11 @@ import {
 export interface IssueEmailOptions {
   /** The recipient's own unsubscribe page. */
   unsubscribeLink: string;
+  /**
+   * Where "Read the full issue" goes: the issue's page for a sent issue, the
+   * curation page for a preview, because a draft has no issue page.
+   */
+  readLink: string;
   /** True only for the operator's read-through; the sent issue never carries the banner. */
   preview: boolean;
 }
@@ -20,8 +25,11 @@ const PREVIEW_WARNING =
 
 const PREVIEW_NOTICE = "This is a preview for the operator. It has not been sent to subscribers.";
 
+/** How many items the email names. The rest are one sentence and a link. */
+const HIGHLIGHT_LIMIT = 5;
+
 /**
- * Notes and the intro are plain text. A blank line starts a new paragraph and
+ * The intro is plain text. A blank line starts a new paragraph and
  * a single newline stays a line break; nothing else is interpreted, so neither
  * Markdown nor HTML can pass through.
  */
@@ -31,56 +39,59 @@ const paragraphs = (value: string): string[] =>
     .map((paragraph) => paragraph.trim())
     .filter((paragraph) => paragraph !== "");
 
-const paragraphsHtml = (value: string, attributes = ""): string[] =>
+const paragraphsHtml = (value: string): string[] =>
   paragraphs(value).map(
-    (paragraph) => `<p${attributes}>${escapeHtml(paragraph).replaceAll("\n", "<br />")}</p>`,
+    (paragraph) => `<p>${escapeHtml(paragraph).replaceAll("\n", "<br />")}</p>`,
   );
 
-/** Larger type for the lead, as an inline style because mail clients drop most `<style>` blocks. */
-const sizeStyle = (section: Section): string =>
-  section === "lead" ? ' style="font-size:1.25em"' : "";
-
-const itemHtml = (item: IssueItemView, section: Section): string => {
+const highlightHtml = (item: IssueItemView): string => {
   const first = item.event.provenance[0];
   const url = first ? safeHttpUrl(first.url) : null;
   const title = escapeHtml(item.event.title);
-  const linked = url ? `<a href="${escapeHtml(url)}">${title}</a>` : title;
-  const name = first ? sourceName(first.url) : null;
-  const source = name ? ` <span class="issue-source">— ${escapeHtml(name)}</span>` : "";
-  return [
-    '    <article class="issue-item">',
-    // The note is the point of the issue, so it comes first, at full body size.
-    ...paragraphsHtml(item.note ?? "", ` class="issue-note"${sizeStyle(section)}`).map(
-      (line) => `      ${line}`,
-    ),
-    `      <p class="issue-event"${sizeStyle(section)}>${linked}${source}</p>`,
-    "    </article>",
-  ].join("\n");
+  return `    <li class="issue-highlight">${url ? `<a href="${escapeHtml(url)}">${title}</a>` : title}</li>`;
 };
 
-const itemText = (item: IssueItemView): string => {
+const highlightText = (item: IssueItemView): string => {
   const first = item.event.provenance[0];
   const url = first ? safeHttpUrl(first.url) : null;
-  return [
-    ...(paragraphs(item.note ?? "").length > 0
-      ? [paragraphs(item.note ?? "").join("\n\n"), ""]
-      : []),
-    `- ${item.event.title}`,
-    ...(url ? [`  ${url}`] : []),
-    ...(first && sourceName(first.url) ? [`  Source: ${sourceName(first.url)}`] : []),
-  ].join("\n");
+  return [`- ${item.event.title}`, ...(url ? [`  ${url}`] : [])].join("\n");
 };
 
 /**
- * The weekly issue as an email: intro, then sections in editorial order, each
- * item led by the operator's note. Only included items render. The preview
- * adds a banner and a subject prefix when no included item has a note; the
- * published email never contains either.
+ * The items the email names: the lead section's first, in position order, then
+ * the others in section and position order, up to the limit. `groupBySection`
+ * puts the lead first and keeps input order inside a section, so sorting by
+ * position beforehand gives exactly that.
+ */
+const highlightsOf = (items: IssueItemView[]): IssueItemView[] =>
+  groupBySection([...items].sort((a, b) => a.position - b.position))
+    .flatMap((group) => group.items)
+    .slice(0, HIGHLIGHT_LIMIT);
+
+const moreSentence = (more: number): string =>
+  `The full issue has ${more} more ${more === 1 ? "item" : "items"}.`;
+
+/**
+ * Styled inline, because mail clients drop most `<style>` blocks. A solid,
+ * padded block with white text on a dark blue is the one thing in the email
+ * that looks like a control.
+ */
+const READ_LINK_STYLE =
+  "display:inline-block;padding:0.75em 1.25em;background:#1d4ed8;color:#ffffff;font-weight:bold;text-decoration:none;border-radius:4px";
+
+/**
+ * The weekly issue as an email: a short notification. It carries the title,
+ * the intro, up to five highlights and a link to read the rest, because the
+ * operator reads and rates the issue on its own page, not in the mail. Only
+ * included items count. The preview adds a banner when no included item has a
+ * note, and both bodies and the subject carry a `[Preview]` marking; the sent
+ * email never contains either. A preview's link is labelled for what it opens,
+ * the draft, because it is not the issue.
  */
 export const renderIssueEmail = (
   issue: Pick<IssueView, "number" | "title" | "intro">,
   allItems: IssueItemView[],
-  { unsubscribeLink, preview }: IssueEmailOptions,
+  { unsubscribeLink, readLink, preview }: IssueEmailOptions,
 ): EmailContent => {
   const items = allItems.filter((item) => item.included);
   const title = issue.title.trim();
@@ -88,7 +99,9 @@ export const renderIssueEmail = (
     title === "" ? `Platform Pulse #${issue.number}` : `Platform Pulse #${issue.number}: ${title}`;
   const subject = preview ? `[Preview] ${heading}` : heading;
   const warn = preview && isUnannotated(items);
-  const groups = groupBySection(items);
+  const highlights = highlightsOf(items);
+  const more = items.length - highlights.length;
+  const readLabel = preview ? "Open the draft to review it" : "Read the full issue";
 
   const html = [
     ...(warn
@@ -98,12 +111,16 @@ export const renderIssueEmail = (
       : []),
     `<h1>${escapeHtml(heading)}</h1>`,
     ...paragraphsHtml(issue.intro).map((line) => `  ${line}`),
-    ...groups.flatMap((group) => [
-      `  <section class="issue-section issue-section-${group.section}">`,
-      `    <h2>${escapeHtml(SECTION_LABELS[group.section])}</h2>`,
-      ...group.items.map((item) => itemHtml(item, group.section)),
-      "  </section>",
-    ]),
+    ...(highlights.length > 0
+      ? [
+          "  <h2>Highlights</h2>",
+          "  <ul>",
+          ...highlights.map(highlightHtml),
+          "  </ul>",
+          ...(more > 0 ? [`  <p>${moreSentence(more)}</p>`] : []),
+        ]
+      : []),
+    `  <p style="font-size:1.25em"><a href="${escapeHtml(readLink)}" style="${READ_LINK_STYLE}">${readLabel}</a></p>`,
     unsubscribeFooterHtml(unsubscribeLink),
   ].join("\n");
 
@@ -114,12 +131,16 @@ export const renderIssueEmail = (
     ...(preview ? [`[Preview] ${warn ? PREVIEW_WARNING : PREVIEW_NOTICE}`, ""] : []),
     heading,
     ...(paragraphs(issue.intro).length > 0 ? ["", paragraphs(issue.intro).join("\n\n")] : []),
-    ...groups.flatMap((group) => [
-      "",
-      `# ${SECTION_LABELS[group.section]}`,
-      "",
-      group.items.map(itemText).join("\n\n"),
-    ]),
+    ...(highlights.length > 0
+      ? [
+          "",
+          "Highlights",
+          highlights.map(highlightText).join("\n"),
+          ...(more > 0 ? ["", moreSentence(more)] : []),
+        ]
+      : []),
+    "",
+    `${readLabel}: ${readLink}`,
     "",
     unsubscribeFooterText(unsubscribeLink),
   ].join("\n");
