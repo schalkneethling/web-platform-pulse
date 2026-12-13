@@ -13,3 +13,19 @@ export const sourceName = (url: string): string | null => {
     return null;
   }
 };
+
+/**
+ * Only http and https URLs may become a link. An issue is curated by hand and
+ * shown to people, so a `javascript:` or `data:` URL that reached a stored row
+ * must never be clickable. Returns the normalised URL, or null so the caller
+ * can leave the text unlinked. The issue email and the issue page both call
+ * this so they cannot disagree about what is safe.
+ */
+export const safeHttpUrl = (value: string): string | null => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
