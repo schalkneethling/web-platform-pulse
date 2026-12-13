@@ -139,16 +139,19 @@ days. A digest that fails to deliver is retried on five runs and then left.
 ## The weekly issue
 
 The daily digest is the operator's monitoring tool. The weekly issue is one
-email, written by hand, that every confirmed subscriber receives once:
+short email that every confirmed subscriber receives once. It names up to five
+highlights and links to the full issue, which the operator reads and rates on
+its own page (see "The issue page at `/issues/<number>`"):
 
 ```
 issue open     Sunday 06:00 UTC (issue.yml) or by hand: a draft, pre-filled with
      │         the week's twelve top-ranked events
 /curate        in the reader: title, intro, which events, their section, a note on each
      │
-issue preview  the draft mailed to the operator, subject marked [Preview]
+issue preview  the draft mailed to the operator, subject marked [Preview], linking to /curate
      │
-issue publish  status becomes published, every confirmed subscriber is mailed once
+issue publish  status becomes published, every confirmed subscriber is mailed once,
+     │         the email links to /issues/<number>
      │
 issue retry    any send that failed is sent again, for every published issue
 ```
@@ -187,8 +190,7 @@ Session pooler, not the Transaction pooler.
 
 `.github/workflows/issue.yml` runs `open` every Sunday at 06:00 UTC, which sends
 no mail, and lets you run `open`, `preview`, `publish`, `retry` or `discard` from
-the Actions tab. Publishing is never scheduled, because the issue is worth what the
-operator writes on each item.
+the Actions tab. Publishing is never scheduled: a person decides when an issue goes out.
 
 ### Curating at `/curate`
 
@@ -232,6 +234,53 @@ Locally there is no Supabase Auth server (only Postgres and PostgREST), so the
 sign-in button works only against a real Supabase project. The browser tests
 sign in by storing a session minted with the local secret.
 
+### The issue email
+
+The email is a notification, not the issue. It carries the issue's title, the
+intro when there is one, a "Highlights" list of at most five item titles, one
+sentence saying how many more items the full issue has when there are more, and
+a prominent "Read the full issue" link to `<PULSE_PUBLIC_URL>/issues/<number>`.
+The highlights are the lead section's items first, in position order, then the
+other included items in section and position order. A title links to its source
+only when that source is an http or https URL. The unsubscribe link and the
+`List-Unsubscribe` header are unchanged, and the plain-text body carries the
+same content.
+
+The preview has the same shape, the `[Preview]` marking in the subject and the
+text body, and the banner when no included item has a note. Its link is labelled
+"Open the draft to review it" and goes to `/curate`, because a draft has no
+issue page.
+
+### The issue page at `/issues/<number>`
+
+The operator reads a published issue here and votes on every item. The page uses
+the same client and the same sign-in as `/curate`, so the public pages still
+never send a session token. A path that is not `/issues/<digits>` shows "Not
+found" and reads nothing. Signed out, the page offers "Sign in with Google" and
+shows no issue data. The Supabase redirect allow-list holds only `/curate`, so
+sign-in still returns there: the page leaves its path in `sessionStorage`, and
+`/curate` sends the browser back to it once it finds a session. `/curate` uses
+the remembered path only when it matches `/issues/<digits>` exactly, and clears
+it either way, so it cannot become an open redirect.
+
+The page holds no access rule. For an account that is not the operator, a draft,
+or a number that does not exist, the database returns nothing, and the page says
+so: "This account is not the operator", or "Issue N was not found, or it has not
+been published yet".
+
+For a published issue the page shows the number, title, intro and window (in
+UTC), then the included items grouped by section in the email's order, each with
+its source name, its note when it has one, and two toggle buttons, "Useful" and
+"Not useful". Pressing the pressed button withdraws the vote. "Not useful" reveals
+an optional reason (the item should not have been included, or the write-up was
+not useful) and an optional comment. The vote saves at once; the reason and the
+comment save when they change or lose focus, with the same "Saved." line and
+leave-page warning as `/curate`. "Useful" drops a stored reason and comment.
+Below the items, "Not included this week" lists the window's other events, most
+significant first, 50 at a time, each with a "Should have been included" button
+and an optional comment. A line above the items counts the items rated so far.
+Nothing re-sorts or takes focus while the operator is on the page.
+
 ### Feedback on published issues
 
 Migration 12 stores the operator's review of each published issue, for the agent
@@ -248,7 +297,7 @@ The operator reads the table through PostgREST and writes it only through
 `issue_set_feedback` and `issue_clear_feedback`, which refuse a draft issue and
 anyone but the operator. `anon` holds no privilege on the table, and
 `authenticated` holds `SELECT` behind the operator policy and nothing else.
-`vp run pulse issue feedback` prints the feedback of every published issue,
+The issue page above is the browser side of this. `vp run pulse issue feedback` prints the feedback of every published issue,
 newest first, one block per issue, with each item's rationale and note beside
 the vote. The agent reads it before it curates.
 
@@ -344,7 +393,7 @@ src/
   store/           PostgreSQL persistence: ingest, digest assembly, delivery records
   delivery/        channels (email) and transports (SMTP)
   cli/             the pipeline and its prototype trigger
-  reader/          React app: the latest digest, signup, and the operator's /curate page
+  reader/          React app: the latest digest, signup, the operator's /curate page and the issue page
 supabase/          migrations (Supabase-compatible SQL)
 tests/             integration tests and shared fixtures
 e2e/               Playwright tests against the seeded reader

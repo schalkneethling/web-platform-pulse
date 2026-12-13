@@ -81,9 +81,10 @@ What Slice F deliberately leaves out:
 ## Slice G — The weekly issue: curate, annotate, publish
 
 Done. The daily digest is a monitoring tool for the operator; the weekly issue
-is the product: one editorial artifact, written once and sent to everyone,
-whose value is the sentence a human adds to each item rather than the item
-itself.
+is the product: one editorial artifact, written once and sent to everyone.
+When this slice shipped its value was the sentence a human adds to each item
+rather than the item itself; see "Change of direction (2026-12-13)" below for
+who writes the issue now.
 
 A new pair of tables, `issue` and `issue_item`, sits beside `digest` instead
 of replacing it, and `change_event` is never written by any of it, so a
@@ -129,6 +130,31 @@ What Slice G deliberately leaves out:
   once, when it loads (included first), and an event keeps its place when it is
   included or excluded, so keyboard focus does not move under the operator.
   The next load shows the included events first.
+
+---
+
+## Change of direction (2026-12-13)
+
+The issue is now curated, written and published by an AI agent from a local
+session. The operator no longer writes it. The operator reads each published
+issue on the gated page `/issues/<number>` and rates every item (useful, not
+useful with an optional reason, or "should have been included" for an event the
+agent left out). The agent reads that feedback before it curates the next
+issue. A written rubric will become the selection algorithm, replacing the
+ranking `issue open` uses today. The email is now a short notification: the
+title, the intro, up to five highlights and a link to the issue page.
+
+What this leaves out:
+
+- **The issue page is operator-only.** Any other subscriber who receives the
+  email gets a link they cannot open. That is acceptable only while the
+  operator is the sole recipient. Before there is a second recipient, the issue
+  needs a page or an email body that subscribers can read.
+- **The page is plain.** It shows the issue as semantic HTML with its feedback
+  controls. The "rich" presentation of an issue is a later step.
+- **The rubric file does not exist yet.** The selection rules the agent follows
+  are not written down, so nothing yet lets the operator's feedback be checked
+  against a stated standard.
 
 ---
 
