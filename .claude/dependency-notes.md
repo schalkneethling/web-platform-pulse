@@ -22,5 +22,5 @@ fingerprint: 02ed8aa53d15
 reviewed: 4.2.0 (2026-12-13)
 fingerprint: fdf119f7bd47
 
-- feature `query_timeout` (4.1.0): revisit. The scheduled workflows (pulse.yml, confirmations.yml, issue.yml) set no timeout-minutes, so a query that stops answering holds the job.
+- feature `query_timeout` (4.1.0): adopted (#148). `connect()` in src/store/db.ts sets it to `QUERY_TIMEOUT_SECONDS`, and the scheduled workflows set `timeout-minutes`.
 - feature `sql.batch` (4.1.0): revisit. Candidates are the digest_item insert loop in src/store/store.ts (lines 506-511) and attachProvenance in src/store/store.ts (lines 52-60).

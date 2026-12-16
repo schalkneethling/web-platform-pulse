@@ -23,6 +23,10 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+    # Successful runs take under 30 seconds. A stuck run blocks every later one
+    # in the `confirmations` group, so it must end well before GitHub's 6-hour
+    # default; under 15 minutes means it costs at most one scheduled slot.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2

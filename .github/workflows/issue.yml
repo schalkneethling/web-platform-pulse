@@ -75,6 +75,10 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+    # Successful runs take under 20 seconds today; the limit leaves room for a
+    # `publish` fan-out to a larger audience. A `publish` cut short is resumed
+    # by `retry`, which sends only what is still owed.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
