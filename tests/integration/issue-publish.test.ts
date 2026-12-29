@@ -229,6 +229,26 @@ describe("issue publish", () => {
     expect(headers["List-Unsubscribe"]).toEqual([`<${aliceLink}>`]);
   });
 
+  it("repeats a send whose record was lost under the same idempotency key", async () => {
+    await signUp("alice@example.com");
+    await signUp("bob@example.com");
+    await openAnnotatedDraft();
+    const sent: [to: string, key: string | undefined][] = [];
+    const send: SendEmail = async (message) => {
+      sent.push([message.to, message.idempotencyKey]);
+    };
+
+    await publish(send);
+    const first = sent.splice(0);
+    await sql`delete from issue_delivery`;
+    await retry(send);
+
+    expect(sent).toEqual(first);
+    expect(first).toHaveLength(2);
+    expect(first[0]![1]).toMatch(/^issue\//);
+    expect(first[0]![1]).not.toBe(first[1]![1]);
+  });
+
   it("never mails the preview banner or subject prefix", SLOW_SMTP, async () => {
     await signUp("alice@example.com");
     await ingestCandidates(sql, [candidate("lh")]);

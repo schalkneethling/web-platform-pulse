@@ -71,6 +71,9 @@ export const sendPendingConfirmations = async (
         ...renderConfirmationEmail({ confirmUrl: confirmUrl(options.publicUrl, confirmToken) }),
         from: options.from,
         to: email,
+        // The token, not the subscriber: signing up again after unsubscribing
+        // issues a new token, and that email must not be dropped as a repeat.
+        idempotencyKey: `confirmation/${confirmToken}`,
       });
     } catch (error) {
       // Only the code is logged, never the message: CI logs are shared and

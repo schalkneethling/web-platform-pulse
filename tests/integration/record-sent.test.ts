@@ -5,7 +5,7 @@
 import postgres from "postgres";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import { sendPendingConfirmations } from "../../src/cli/confirmations.ts";
-import type { SendEmail } from "../../src/delivery/email.ts";
+import type { EmailMessage, SendEmail } from "../../src/delivery/email.ts";
 import { connect, DEFAULT_DATABASE_URL } from "../../src/store/db.ts";
 import { recordIssueDelivery } from "../../src/store/issue.ts";
 import {
@@ -126,10 +126,12 @@ describe("recording a confirmation whose token was replaced after it was mailed"
   it("leaves the new token pending, so the next run mails it", async () => {
     const email = "reader@example.com";
     const mailed: string[] = [];
+    const keys: (string | undefined)[] = [];
     // The reader unsubscribes and signs up again before the send is recorded,
     // which gives the same row a new confirm token.
     const send: SendEmail = async (message) => {
       mailed.push(message.text);
+      keys.push(message.idempotencyKey);
       if (mailed.length > 1) return;
       const [row] = await sql<{ unsubscribe_token: string }[]>`
         select unsubscribe_token from subscriber
@@ -153,5 +155,27 @@ describe("recording a confirmation whose token was replaced after it was mailed"
     expect(mailed).toHaveLength(2);
     expect(mailed[1]).toContain(current!.confirm_token);
     expect(current!.confirmation_attempts).toBe(1);
+    // A shared key would make the provider drop the second email as a repeat.
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+});
+
+describe("a confirmation whose record was lost", () => {
+  it("is repeated under the same idempotency key", async () => {
+    const keys: (string | undefined)[] = [];
+    const options = {
+      send: async (message: EmailMessage) => {
+        keys.push(message.idempotencyKey);
+      },
+      from: "Platform Pulse <pulse@localhost>",
+      publicUrl: "https://pulse.example.com",
+    };
+    const { confirmToken } = await addSubscriber();
+
+    await sendPendingConfirmations(sql, options);
+    await sql`update subscriber set confirmation_sent_at = null, confirmation_attempts = 0`;
+    await sendPendingConfirmations(sql, options);
+
+    expect(keys).toEqual([`confirmation/${confirmToken}`, `confirmation/${confirmToken}`]);
   });
 });

@@ -124,6 +124,16 @@ describe("email delivery", () => {
     expect(headers["List-Unsubscribe-Post"]).toBeUndefined();
   });
 
+  it("carries the digest's idempotency key in the header Resend reads", SLOW_SMTP, async () => {
+    await run("old.json", [emailChannel]);
+    const { digestIds } = await run("new.json", [emailChannel]);
+
+    const headers = await messageHeaders((await inbox()).messages[0]!.ID);
+    expect(headers["Resend-Idempotency-Key"]).toEqual([`digest/${digestIds[0]}`]);
+    // Both ways of adding headers must survive side by side.
+    expect(headers["List-Unsubscribe"]).toHaveLength(1);
+  });
+
   it("an unsubscribed recipient is sent nothing", SLOW_SMTP, async () => {
     await run("old.json", [emailChannel]);
     await sql`update subscriber set unsubscribed_at = now()`;

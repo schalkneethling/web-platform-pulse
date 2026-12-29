@@ -48,7 +48,8 @@ const hasCode = (error: unknown, code: string): boolean =>
  * real duplicate and is thrown.
  *
  * SMTP cannot take part in a transaction, so this narrows the gap and does not
- * close it: a run killed between the send and the record still sends twice.
+ * close it: a run killed between the send and the record still sends twice. The
+ * `idempotencyKey` on each message lets the provider drop that second email.
  */
 export const retryTimedOutRecord = async (write: () => Promise<unknown>): Promise<void> => {
   for (let attempt = 1; ; attempt += 1) {

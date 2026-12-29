@@ -285,6 +285,12 @@ describe("createEmailChannel", () => {
     expect(Object.keys(message.headers ?? {})).not.toContain("List-Unsubscribe-Post");
   });
 
+  it("labels every send of one digest with the same idempotency key", async () => {
+    const [first, again] = [await sentThrough("tok-1"), await sentThrough("tok-1")];
+    expect(first.idempotencyKey).toBe(`digest/${digest([]).id}`);
+    expect(again.idempotencyKey).toBe(first.idempotencyKey);
+  });
+
   it("reports a transport failure instead of throwing", async () => {
     const channel = createEmailChannel({
       from: "Platform Pulse <pulse@localhost>",
