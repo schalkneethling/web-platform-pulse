@@ -4,9 +4,16 @@
 // and expect the record to land anyway.
 import postgres from "postgres";
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { sendPendingConfirmations } from "../../src/cli/confirmations.ts";
+import type { SendEmail } from "../../src/delivery/email.ts";
 import { connect, DEFAULT_DATABASE_URL } from "../../src/store/db.ts";
 import { recordIssueDelivery } from "../../src/store/issue.ts";
-import { recordConfirmationSent, recordDelivery } from "../../src/store/store.ts";
+import {
+  recordConfirmationSent,
+  recordDelivery,
+  requestSubscription,
+  unsubscribe,
+} from "../../src/store/store.ts";
 
 const sql = connect();
 
@@ -34,11 +41,11 @@ const whileLocked = async (table: string, write: () => Promise<void>): Promise<v
   }
 };
 
-const addSubscriber = async (): Promise<string> => {
-  const [row] = await sql<{ id: string }[]>`
-    insert into subscriber (email) values ('reader@example.com') returning id
+const addSubscriber = async (): Promise<{ subscriberId: string; confirmToken: string }> => {
+  const [row] = await sql<{ id: string; confirm_token: string }[]>`
+    insert into subscriber (email) values ('reader@example.com') returning id, confirm_token
   `;
-  return row!.id;
+  return { subscriberId: row!.id, confirmToken: row!.confirm_token };
 };
 
 beforeEach(async () => {
@@ -52,7 +59,7 @@ afterAll(async () => {
 
 describe("recording a sent email while the table is locked past the query timeout", () => {
   it("records a digest delivery once", async () => {
-    const subscriberId = await addSubscriber();
+    const { subscriberId } = await addSubscriber();
     const [digest] = await sql<{ id: string }[]>`
       insert into digest (subscriber_id, cadence, window_start, window_end)
       values (${subscriberId}, 'daily', now() - interval '1 day', now()) returning id
@@ -66,7 +73,7 @@ describe("recording a sent email while the table is locked past the query timeou
   });
 
   it("records an issue delivery once", async () => {
-    const subscriberId = await addSubscriber();
+    const { subscriberId } = await addSubscriber();
     const [issue] = await sql<{ id: string }[]>`
       insert into issue (number, window_start, window_end)
       values (1, now() - interval '7 days', now()) returning id
@@ -80,9 +87,9 @@ describe("recording a sent email while the table is locked past the query timeou
   });
 
   it("records a confirmation once, so the daily ceiling counts it", async () => {
-    const subscriberId = await addSubscriber();
+    const { confirmToken } = await addSubscriber();
 
-    await whileLocked("subscriber", () => recordConfirmationSent(impatient, subscriberId));
+    await whileLocked("subscriber", () => recordConfirmationSent(impatient, confirmToken));
 
     expect(
       await sql`select confirmation_sent_at, confirmation_attempts from subscriber`,
@@ -92,7 +99,7 @@ describe("recording a sent email while the table is locked past the query timeou
 
 describe("recording the same sent email twice", () => {
   it("still rejects a second sent row that no timeout explains", async () => {
-    const subscriberId = await addSubscriber();
+    const { subscriberId } = await addSubscriber();
     const [digest] = await sql<{ id: string }[]>`
       insert into digest (subscriber_id, cadence, window_start, window_end)
       values (${subscriberId}, 'daily', now() - interval '1 day', now()) returning id
@@ -105,12 +112,46 @@ describe("recording the same sent email twice", () => {
   });
 
   it("counts one attempt for a confirmation already recorded", async () => {
-    const subscriberId = await addSubscriber();
-    await recordConfirmationSent(sql, subscriberId);
-    await recordConfirmationSent(sql, subscriberId);
+    const { confirmToken } = await addSubscriber();
+    await recordConfirmationSent(sql, confirmToken);
+    await recordConfirmationSent(sql, confirmToken);
 
     expect(await sql`select confirmation_attempts from subscriber`).toMatchObject([
       { confirmation_attempts: 1 },
     ]);
+  });
+});
+
+describe("recording a confirmation whose token was replaced after it was mailed", () => {
+  it("leaves the new token pending, so the next run mails it", async () => {
+    const email = "reader@example.com";
+    const mailed: string[] = [];
+    // The reader unsubscribes and signs up again before the send is recorded,
+    // which gives the same row a new confirm token.
+    const send: SendEmail = async (message) => {
+      mailed.push(message.text);
+      if (mailed.length > 1) return;
+      const [row] = await sql<{ unsubscribe_token: string }[]>`
+        select unsubscribe_token from subscriber
+      `;
+      await unsubscribe(sql, row!.unsubscribe_token);
+      await requestSubscription(sql, email);
+    };
+    const options = {
+      send,
+      from: "Platform Pulse <pulse@localhost>",
+      publicUrl: "https://pulse.example.com",
+    };
+    await requestSubscription(sql, email);
+
+    await sendPendingConfirmations(sql, options);
+    await sendPendingConfirmations(sql, options);
+
+    const [current] = await sql<{ confirm_token: string; confirmation_attempts: number }[]>`
+      select confirm_token, confirmation_attempts from subscriber
+    `;
+    expect(mailed).toHaveLength(2);
+    expect(mailed[1]).toContain(current!.confirm_token);
+    expect(current!.confirmation_attempts).toBe(1);
   });
 });

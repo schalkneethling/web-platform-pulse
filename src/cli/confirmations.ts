@@ -82,7 +82,7 @@ export const sendPendingConfirmations = async (
       summary.failed += 1;
       continue;
     }
-    await recordConfirmationSent(sql, subscriberId);
+    await recordConfirmationSent(sql, confirmToken);
     summary.sent += 1;
   }
 

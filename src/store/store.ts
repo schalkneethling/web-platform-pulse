@@ -324,14 +324,16 @@ export const confirmationsAwaitingSend = async (
 /**
  * Mark a confirmation as sent; the attempt count feeds migration 5's resend
  * ceiling. An already recorded send is left alone, so a retry after a timeout
- * cannot count one email as two attempts.
+ * cannot count one email as two attempts. The row is found by the token that was
+ * mailed, not by subscriber id: someone who unsubscribes and signs up again in
+ * the meantime has a new token on the same row, and that one is still owed.
  */
-export const recordConfirmationSent = async (sql: Sql, subscriberId: string): Promise<void> => {
+export const recordConfirmationSent = async (sql: Sql, confirmToken: string): Promise<void> => {
   await retryTimedOutRecord(
     () => sql`
       update subscriber
       set confirmation_sent_at = now(), confirmation_attempts = confirmation_attempts + 1
-      where id = ${subscriberId} and confirmation_sent_at is null
+      where confirm_token = ${confirmToken} and confirmation_sent_at is null
     `,
   );
 };
