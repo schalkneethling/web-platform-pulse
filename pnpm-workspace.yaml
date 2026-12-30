@@ -1,0 +1,17 @@
+# Vite+ installs and selects Node.js and pnpm from package.json, so pnpm must
+# not download its own copies.
+runtimeOnFail: ignore
+pmOnFail: ignore
+
+# Keep in step with the `vite` alias in package.json devDependencies: Vite+
+# refuses to build when the two differ.
+overrides:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+
+# pnpm fails an install when a dependency has an install script nobody has
+# reviewed. Nothing in the lockfile has one. These two arrive only in
+# deploy.yml, where wrangler-action runs `pnpm add wrangler`. Both ship their
+# binaries as platform packages, so wrangler works without their scripts.
+allowBuilds:
+  esbuild: false
+  workerd: false

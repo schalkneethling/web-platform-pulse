@@ -48,9 +48,13 @@ Every digest item links back to the sources that observed it.
 
 ## Getting started
 
-Requirements: [Bun](https://bun.sh) (pinned via `packageManager`), Docker (for
-the local database and mail catcher), and the [Vite+](https://viteplus.dev)
-toolchain the project is built on (`vp` comes with the dependencies).
+Requirements: the [Vite+](https://viteplus.dev) toolchain the project is built
+on, Docker (for the local database and mail catcher), and
+[Bun](https://bun.sh), which runs the pipeline and the scripts in `scripts/`
+(CI uses the version in `.bun-version`). [pnpm](https://pnpm.io) manages the
+dependencies. `vp install` downloads the version pinned in `packageManager`, so
+you do not need to install it yourself. pnpm's settings are in
+`pnpm-workspace.yaml`.
 
 ```sh
 vp install                 # install dependencies
