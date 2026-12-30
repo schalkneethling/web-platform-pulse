@@ -83,12 +83,8 @@ jobs:
         with:
           cache: true
       - run: vp install --frozen-lockfile
-      # pnpm installs the dependencies; Bun only runs the script. This step comes
-      # after setup-vp, which puts its own `bun` on PATH, so that the version in
-      # .bun-version is the one that runs.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
+      # Node.js runs the TypeScript directly by stripping its types. `vp node`
+      # is the version pinned in package.json, not the runner's own.
       # The command arrives through the environment and is checked against the
       # valid values before use, so it is never interpolated into the
       # script. A scheduled run has no input and falls back to `open`.
@@ -109,4 +105,4 @@ jobs:
               exit 2
               ;;
           esac
-          bun run src/cli/index.ts issue "$ISSUE_COMMAND"
+          vp node src/cli/index.ts issue "$ISSUE_COMMAND"

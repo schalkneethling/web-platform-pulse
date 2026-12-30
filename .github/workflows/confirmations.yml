@@ -31,13 +31,9 @@ jobs:
         with:
           cache: true
       - run: vp install --frozen-lockfile
-      # pnpm installs the dependencies; Bun only runs the script. This step comes
-      # after setup-vp, which puts its own `bun` on PATH, so that the version in
-      # .bun-version is the one that runs.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-      - run: bun run src/cli/index.ts confirmations
+      # Node.js runs the TypeScript directly by stripping its types. `vp node`
+      # is the version pinned in package.json, not the runner's own.
+      - run: vp node src/cli/index.ts confirmations
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PULSE_SMTP_URL: ${{ secrets.PULSE_SMTP_URL }}

@@ -3,6 +3,7 @@
 // env vars baked into the bundle. This brings up the first and supplies the
 // second, then hands off to the dev server.
 import { spawnSync } from "node:child_process";
+import { dropArgumentSeparator } from "../src/cli/command.ts";
 import { anonKey, ensurePostgrest } from "./dev-rest.ts";
 
 /** Must match the origin the dev server listens on: the page and the
@@ -11,7 +12,9 @@ const PORT = 5173;
 
 await ensurePostgrest();
 
-const result = spawnSync("vp", ["dev", "--port", String(PORT), ...process.argv.slice(2)], {
+const extraArguments = dropArgumentSeparator(process.argv.slice(2));
+
+const result = spawnSync("vp", ["dev", "--port", String(PORT), ...extraArguments], {
   stdio: "inherit",
   env: {
     ...process.env,

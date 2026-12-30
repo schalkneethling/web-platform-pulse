@@ -49,12 +49,16 @@ Every digest item links back to the sources that observed it.
 ## Getting started
 
 Requirements: the [Vite+](https://viteplus.dev) toolchain the project is built
-on, Docker (for the local database and mail catcher), and
-[Bun](https://bun.sh), which runs the pipeline and the scripts in `scripts/`
-(CI uses the version in `.bun-version`). [pnpm](https://pnpm.io) manages the
-dependencies. `vp install` downloads the version pinned in `packageManager`, so
-you do not need to install it yourself. pnpm's settings are in
+on, and Docker (for the local database and mail catcher). Vite+ downloads
+Node.js and [pnpm](https://pnpm.io) at the versions pinned in `package.json`, so
+you do not need to install either yourself. pnpm's settings are in
 `pnpm-workspace.yaml`.
+
+Node.js runs the pipeline and the scripts in `scripts/` as TypeScript, by
+[stripping the types](https://nodejs.org/docs/latest-v24.x/api/typescript.html#type-stripping).
+That works only for syntax that can be erased, so `tsconfig.json` sets
+`erasableSyntaxOnly` and `vp check` rejects enums, namespaces and parameter
+properties. Imports need their `.ts` extension.
 
 ```sh
 vp install                 # install dependencies

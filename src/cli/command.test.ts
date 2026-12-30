@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseCli, resolveCommand } from "./command.ts";
+import { dropArgumentSeparator, parseCli, resolveCommand } from "./command.ts";
 
 describe("resolveCommand", () => {
   it("runs the pipeline when no subcommand is given", () => {
@@ -69,7 +69,24 @@ describe("resolveCommand", () => {
   });
 });
 
+describe("dropArgumentSeparator", () => {
+  it("drops the leading separator that `vp run <script> -- <args>` passes on", () => {
+    expect(dropArgumentSeparator(["--", "--port", "1"])).toEqual(["--port", "1"]);
+  });
+
+  it("changes nothing else, including a later separator", () => {
+    expect(dropArgumentSeparator([])).toEqual([]);
+    expect(dropArgumentSeparator(["issue", "--", "open"])).toEqual(["issue", "--", "open"]);
+  });
+});
+
 describe("parseCli", () => {
+  it("reads flags that follow the separator in `vp run pulse -- --data <path>`", () => {
+    const { values, positionals } = parseCli(["--", "--data", "new.json"]);
+    expect(values.data).toBe("new.json");
+    expect(positionals).toEqual([]);
+  });
+
   it("separates flags from positionals", () => {
     const { values, positionals } = parseCli(["issue", "open", "--email", "a@example.com"]);
     expect(positionals).toEqual(["issue", "open"]);
