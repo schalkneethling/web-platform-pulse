@@ -1,0 +1,61 @@
+name: Vite+ release
+
+# Opens an issue when a newer Vite+ is out. Dependabot skips Vite+ version
+# updates (see dependabot.yml), so without this nothing would say an upgrade is
+# due. One issue follows the latest release: while it is open, its title is
+# updated. Closing it skips that release, and the next one opens a new issue.
+on:
+  schedule:
+    - cron: "0 7 * * 1" # 07:00 UTC on Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: vite-plus-release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open or update the upgrade issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # From the lockfile, because `vp migrate` moves the version out of
+          # package.json into a pnpm catalog. No match fails the step.
+          current=$(grep --only-matching --perl-regexp '^  vite-plus@\K[0-9][^:(]*(?=:)' pnpm-lock.yaml)
+          latest=$(curl --fail --silent --show-error --retry 3 \
+            https://registry.npmjs.org/vite-plus/latest | jq --exit-status --raw-output '.version')
+
+          newest=$(printf '%s\n' "$current" "$latest" | sort --version-sort | tail -n 1)
+          if [ "$newest" = "$current" ]; then
+            echo "Vite+ $current is up to date (latest is $latest)."
+            exit 0
+          fi
+
+          title="Upgrade Vite+ to $latest"
+          body="Vite+ $latest is out and this project uses $current.
+
+          Upgrade with \`vp upgrade\`, then \`vp migrate\`, which moves \`vite-plus\` and the \`vite\` alias together. Then run the project's checks.
+
+          Release notes: https://github.com/voidzero-dev/vite-plus/releases"
+
+          issues=$(gh issue list --app github-actions --state all --limit 100 --json number,title,state)
+
+          if jq --exit-status --arg title "$title" 'any(.[]; .title == $title)' <<<"$issues" >/dev/null; then
+            echo "An issue for $latest already exists."
+            exit 0
+          fi
+
+          open=$(jq --raw-output \
+            'map(select(.state == "OPEN" and (.title | startswith("Upgrade Vite+ to ")))) | .[0].number // empty' \
+            <<<"$issues")
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --title "$title" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

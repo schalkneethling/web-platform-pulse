@@ -19,6 +19,19 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         versions: [">=25"]
+      # `vite-plus` and the `vite` alias to its core have to change together.
+      # Dependabot skips `npm:` aliases and pnpm overrides, so it only changes
+      # `vite-plus`, and that pull request cannot build.
+      # vite-plus-release.yml opens an issue for a new release instead.
+      #
+      # Listing update types, rather than ignoring the package outright, keeps
+      # security updates coming. Those pull requests also fail until `vp migrate`
+      # is run on their branch.
+      - dependency-name: "vite-plus"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     # react and react-dom refuse to start unless their versions match exactly,
     # so they and their types always move in one PR.
     groups:
