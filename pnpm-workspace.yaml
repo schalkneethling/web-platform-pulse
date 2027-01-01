@@ -15,3 +15,13 @@ overrides:
 allowBuilds:
   esbuild: false
   workerd: false
+
+# Refuse any version, direct or transitive, published less than two days (2880
+# minutes) ago. pnpm has one number where .github/dependabot.yml has a cooldown
+# per kind of update, so this matches the shortest, `semver-patch-days`: a
+# larger number would fail Dependabot's own patch updates. Change them together.
+#
+# Dependabot security updates ignore this on purpose, but `vp install` checks
+# the lockfile against it, so CI fails on a fix that is under two days old. To
+# merge one sooner, list that exact version under `minimumReleaseAgeExclude`.
+minimumReleaseAge: 2880

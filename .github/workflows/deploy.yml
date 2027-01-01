@@ -106,8 +106,9 @@ jobs:
       # wrangler-action picks its package manager from the lockfile, finds
       # pnpm-lock.yaml, and runs `pnpm add wrangler`. setup-vp puts pnpm on PATH.
       # That install fails if wrangler brings a dependency whose install script
-      # is not listed under `allowBuilds` in pnpm-workspace.yaml, so check the
-      # list when changing wranglerVersion.
+      # is not listed under `allowBuilds` in pnpm-workspace.yaml, or a version
+      # younger than `minimumReleaseAge` there, so check both when changing
+      # wranglerVersion.
       - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

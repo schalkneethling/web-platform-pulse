@@ -1,9 +1,17 @@
 import { parseArgs } from "node:util";
 
+/**
+ * `vp run <script> -- <args>` passes the `--` on, and Node.js hands it to the
+ * script. Left in place it would turn every flag after it into a positional
+ * argument.
+ */
+export const dropArgumentSeparator = (argv: string[]): string[] =>
+  argv[0] === "--" ? argv.slice(1) : argv;
+
 /** Every flag the CLI accepts. Each command reads the ones it needs. */
 export const parseCli = (argv: string[]) =>
   parseArgs({
-    args: argv,
+    args: dropArgumentSeparator(argv),
     allowPositionals: true,
     options: {
       data: { type: "string" },
