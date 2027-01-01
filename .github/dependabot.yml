@@ -1,8 +1,9 @@
 version: 2
 updates:
-  # The bun ecosystem updates bun.lock alongside package.json; the npm
-  # ecosystem edits package.json alone, which breaks --frozen-lockfile.
-  - package-ecosystem: "bun"
+  # The npm ecosystem covers pnpm: it finds pnpm-lock.yaml and updates it
+  # alongside package.json. Unlike the bun ecosystem, it also opens security
+  # updates.
+  - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "daily"

@@ -77,8 +77,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # No version input for Vite+, Node.js or pnpm: all three come from
+      # package.json.
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          cache: true
+      - run: vp install --frozen-lockfile
+      # pnpm installs the dependencies; Bun only runs the script. This step comes
+      # after setup-vp, which puts its own `bun` on PATH, so that the version in
+      # .bun-version is the one that runs.
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+        with:
+          bun-version-file: .bun-version
       # The command arrives through the environment and is checked against the
       # valid values before use, so it is never interpolated into the
       # script. A scheduled run has no input and falls back to `open`.
