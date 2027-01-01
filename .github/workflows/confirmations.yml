@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
       # No version input for Vite+, Node.js or pnpm: all three come from
       # package.json.
-      - uses: voidzero-dev/setup-vp@v1.22.0
+      - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           cache: true
       - run: vp install --frozen-lockfile
