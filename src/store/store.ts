@@ -2,7 +2,7 @@ import type { DeliveryResult } from "../core/delivery.ts";
 import { orderForDigest, type DigestView } from "../core/digest.ts";
 import { scoreSignificance } from "../core/significance.ts";
 import type { CandidateEvent, ChangeEvent, Provenance, Subject } from "../core/types.ts";
-import type { Queryable, Sql } from "./db.ts";
+import { type Queryable, retryTimedOutRecord, type Sql } from "./db.ts";
 
 export interface IngestResult {
   created: number;
@@ -321,13 +321,21 @@ export const confirmationsAwaitingSend = async (
   }));
 };
 
-/** Mark a confirmation as sent; the attempt count feeds migration 5's resend ceiling. */
-export const recordConfirmationSent = async (sql: Sql, subscriberId: string): Promise<void> => {
-  await sql`
-    update subscriber
-    set confirmation_sent_at = now(), confirmation_attempts = confirmation_attempts + 1
-    where id = ${subscriberId}
-  `;
+/**
+ * Mark a confirmation as sent; the attempt count feeds migration 5's resend
+ * ceiling. An already recorded send is left alone, so a retry after a timeout
+ * cannot count one email as two attempts. The row is found by the token that was
+ * mailed, not by subscriber id: someone who unsubscribes and signs up again in
+ * the meantime has a new token on the same row, and that one is still owed.
+ */
+export const recordConfirmationSent = async (sql: Sql, confirmToken: string): Promise<void> => {
+  await retryTimedOutRecord(
+    () => sql`
+      update subscriber
+      set confirmation_sent_at = now(), confirmation_attempts = confirmation_attempts + 1
+      where confirm_token = ${confirmToken} and confirmation_sent_at is null
+    `,
+  );
 };
 
 /**
@@ -608,16 +616,21 @@ export const digestsAwaitingDelivery = async (
   }));
 };
 
-/** One delivery row per attempt per channel, carrying status (§10). */
+/**
+ * One delivery row per attempt per channel, carrying status (§10). Only a
+ * `sent` row is retried after a timeout: losing a `failed` row costs nothing,
+ * and no unique index stops a retry from counting that failure twice.
+ */
 export const recordDelivery = async (
   sql: Sql,
   digestId: string,
   channelId: string,
   result: DeliveryResult,
 ): Promise<void> => {
-  await sql`
+  const write = () => sql`
     insert into delivery (digest_id, channel, status, error)
     values (${digestId}, ${channelId}, ${result.status},
             ${result.status === "failed" ? result.error : null})
   `;
+  await (result.status === "sent" ? retryTimedOutRecord(write) : write());
 };

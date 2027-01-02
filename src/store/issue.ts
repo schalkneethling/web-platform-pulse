@@ -2,7 +2,7 @@ import { sectionFor, type IssueAudience, type Section } from "../core/issue.ts";
 import { orderForDigest } from "../core/digest.ts";
 import type { DeliveryResult } from "../core/delivery.ts";
 import type { ChangeEvent, ChangeEventType } from "../core/types.ts";
-import type { Queryable, Sql } from "./db.ts";
+import { type Queryable, retryTimedOutRecord, type Sql } from "./db.ts";
 import {
   CADENCE_PERIOD_MS,
   eventsWithProvenance,
@@ -378,7 +378,8 @@ export const subscribersLeftOutOfIssue = async (
 /**
  * One `issue_delivery` row per attempt. A second `sent` row for the same issue,
  * subscriber and channel violates `issue_delivery_sent_once_idx` and throws,
- * exactly as `recordDelivery` does for a digest.
+ * exactly as `recordDelivery` does for a digest, which also explains why only a
+ * `sent` row is retried after a timeout.
  */
 export const recordIssueDelivery = async (
   sql: Queryable,
@@ -387,11 +388,12 @@ export const recordIssueDelivery = async (
   channelId: string,
   result: DeliveryResult,
 ): Promise<void> => {
-  await sql`
+  const write = () => sql`
     insert into issue_delivery (issue_id, subscriber_id, channel, status, error)
     values (${issueId}, ${subscriberId}, ${channelId}, ${result.status},
             ${result.status === "failed" ? result.error : null})
   `;
+  await (result.status === "sent" ? retryTimedOutRecord(write) : write());
 };
 
 /**

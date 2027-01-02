@@ -19,6 +19,10 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+    # Successful runs take under 3 minutes, install included. Without a limit a
+    # run whose database stopped answering holds the `confirmations` group for
+    # GitHub's 6-hour default, and confirmation emails stop until it ends.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       # No version input for Vite+, Node.js or pnpm: all three come from

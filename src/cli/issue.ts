@@ -260,6 +260,7 @@ const sendOwedIssues = async (
             from: deps.from,
             to: recipient.email,
             headers: { "List-Unsubscribe": `<${link}>` },
+            idempotencyKey: `issue/${id}/${recipient.subscriberId}`,
           });
         } catch (error) {
           // The database keeps the scrubbed message. The log gets the codes

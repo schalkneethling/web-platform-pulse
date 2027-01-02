@@ -17,6 +17,13 @@ export interface EmailMessage extends EmailContent {
   to: string;
   /** Extra header fields, in nodemailer's `{ name: value }` shape. */
   headers?: Record<string, string>;
+  /**
+   * Names this email, so a provider that supports it can drop a repeat. The
+   * send happens before it is recorded, and a run that dies in between sends
+   * again: the repeat must carry the same key, and any other email a different
+   * one. Left out for a message that may be sent repeatedly, like a preview.
+   */
+  idempotencyKey?: string;
 }
 
 /** The transport seam: SMTP locally, a provider's API in production. */
@@ -154,6 +161,8 @@ export const createEmailChannel = (options: EmailChannelOptions): DeliveryChanne
         from: options.from,
         to: recipient.email,
         headers: { "List-Unsubscribe": `<${link}>` },
+        // A digest belongs to one subscriber, so its id names the email.
+        idempotencyKey: `digest/${digest.id}`,
       });
       return { status: "sent" };
     } catch (error) {
